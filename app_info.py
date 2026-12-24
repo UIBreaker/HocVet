@@ -1,3 +1,3 @@
 """Thông tin phát hành dùng chung."""
 APP_NAME = "Học Vẹt"
-APP_VERSION = "0.23.2"
+APP_VERSION = "0.22.1"
