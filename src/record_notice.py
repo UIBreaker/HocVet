@@ -39,8 +39,8 @@ class RecordNotice:
         self.on_run, self.on_stop, self.on_open = on_run, on_stop, on_open
         self.on_repeat, self.on_speed, self.on_resize = on_repeat, on_speed, on_resize
         if size is not None: self.size = tuple(size)
-        self.show('HỌC VẸT · BẢNG ĐIỀU KHIỂN', 'Chọn kịch bản bên dưới để chạy.' if activation=='mouse'
-            else 'Dùng phím đã gán để Học / Chạy / Dừng. Các nút kích hoạt bằng chuột đang khóa.', progress=0)
+        self.show('HỌC VẸT · BẢNG ĐIỀU KHIỂN', 'Chọn kịch bản bên dưới để chạy · Nhấn Esc để dừng khẩn cấp.' if activation=='mouse'
+            else 'Dùng phím đã gán để Học / Chạy · Nhấn Esc để dừng khẩn cấp.', progress=0)
 
     def update_profiles(self, profiles):
         self.profiles = list(profiles)
@@ -91,7 +91,7 @@ class RecordNotice:
             self.name_labels.append(name)
             meta = f'{len(profile.actions):,} bước · {"Dùng chuột" if self.activation=="mouse" else profile.hotkey or "Chưa gán phím"}' if profile else ' '
             tk.Label(slot, text=meta, anchor='w', font=FONT_BODY, bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_BODY).grid(row=1,column=0,sticky='w')
-            button = ttk.Button(slot, text='▶ Chạy', style='Primary.TButton', takefocus=False,
+            button = ttk.Button(slot, text='► Chạy', style='Primary.TButton', takefocus=False,
                 command=lambda p=profile: self.on_run(p.id) if p else None)
             button.grid(row=0,column=1,rowspan=2,padx=(8,0))
             button.configure(state='disabled' if self.activation!='mouse' or self.busy or not profile or not profile.actions or not profile.enabled else 'normal')
@@ -135,7 +135,7 @@ class RecordNotice:
         footer.pack(side='bottom',fill='x',before=navigation)
         ttk.Button(footer, text='Mở ứng dụng', takefocus=False,command=lambda:self.on_open(),
             state='normal' if not self.busy else 'disabled').pack(side='left')
-        self.stop_button = ttk.Button(footer, text='■ Dừng', style='Danger.TButton', takefocus=False,
+        self.stop_button = ttk.Button(footer, text='■ Dừng · Esc', style='Danger.TButton', takefocus=False,
             command=lambda:self.on_stop() if self.activation=='mouse' else None,
             state='normal' if self.busy and self.activation=='mouse' else 'disabled')
         self.stop_button.pack(side='right')
@@ -281,10 +281,11 @@ class RecordNotice:
             win.withdraw()
             win.overrideredirect(True)
             win.attributes('-topmost', True)
-            win.configure(bg='#b9b0a1', padx=2, pady=2)
+            win.configure(bg='#cfc7b8', padx=1, pady=1)
             win.bind('<Configure>',self._queue_layout)
             win.bind('<MouseWheel>', lambda event: self._page(-1 if event.delta > 0 else 1) if self.pinned else None)
-            panel = tk.Frame(win, bg=VINTAGE_BG, padx=18, pady=14)
+            tk.Frame(win, bg=BTN_RED_TOP, height=3).pack(fill='x')
+            panel = tk.Frame(win, bg=VINTAGE_BG, padx=16, pady=12)
             panel.pack(fill='both', expand=True)
             self.panel = panel
             self.number = tk.Label(panel, bg=VINTAGE_BG, fg=BTN_RED_TOP,

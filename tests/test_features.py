@@ -23,7 +23,7 @@ def reference_png():
 
 
 class FeaturesTest(unittest.TestCase):
-    def test_mouse_activation_disables_start_stop_hotkeys_and_persists(self):
+    def test_mouse_activation_disables_start_stop_hotkeys_but_keeps_esc_panic(self):
         path = str(self.folder / 'activation.json')
         manager = MacroManager(path)
         manager.button_hotkeys.update(play='F6', stop_record='2')
@@ -33,13 +33,14 @@ class FeaturesTest(unittest.TestCase):
         manager.on_panic = Mock()
         with patch('core.keyboard.GlobalHotKeys') as listener:
             manager.start_global_hotkeys()
-            listener.assert_not_called()
+            listener.assert_called_once()
+            self.assertEqual(set(listener.call_args.args[0].keys()), {'<esc>'})
         manager._on_hotkey_toggle_record()
         manager._on_command_hotkey('stop_record')
         manager._on_hotkey_panic()
         manager.on_record_toggle.assert_not_called()
         manager.on_command.assert_not_called()
-        manager.on_panic.assert_not_called()
+        manager.on_panic.assert_called_once()
         manager.save_library()
         self.assertEqual(MacroManager(path).script_activation, 'mouse')
         manager.script_activation = 'hotkey'
@@ -48,8 +49,17 @@ class FeaturesTest(unittest.TestCase):
         self.assertEqual(restored.script_activation, 'hotkey')
         with patch('core.keyboard.GlobalHotKeys') as listener:
             restored.start_global_hotkeys()
+            self.assertIn('<esc>', listener.call_args.args[0])
             self.assertIn('<f9>', listener.call_args.args[0])
             self.assertIn('2', listener.call_args.args[0])
+
+    def test_esc_panic_stops_active_playback_immediately_and_ignores_idle_hotkey(self):
+        manager = MacroManager(str(self.folder / 'panic.json'))
+        manager.script_activation = 'mouse'
+        manager.state = MacroManager.STATE_PLAYING
+        with patch.object(manager.player, 'stop') as stop_player:
+            manager._on_hotkey_panic()
+            stop_player.assert_called_once()
 
     def test_playback_does_not_inject_input_into_own_panel(self):
         player = self.player()
@@ -795,6 +805,21 @@ class UITest(unittest.TestCase):
             app._process_ui_events()
             self.assertEqual(app.manager.state, MacroManager.STATE_IDLE)
             self.assertEqual(self.profile.actions, original)
+            start.assert_not_called()
+
+    def test_esc_panic_in_mouse_mode_stops_countdown_and_stays_silent_when_idle(self):
+        app = self.app
+        app.manager.script_activation = 'mouse'
+        with patch.object(app, 'notify_app') as notify:
+            app.manager._on_hotkey_panic()
+            app._process_ui_events()
+            notify.assert_not_called()
+        with patch.object(app.record_notice, 'show'), patch.object(app.manager.recorder, 'start') as start:
+            app._cmd_start_recording()
+            self.assertEqual(app.manager.state, MacroManager.STATE_COUNTDOWN)
+            app.manager._on_hotkey_panic()
+            app._process_ui_events()
+            self.assertEqual(app.manager.state, MacroManager.STATE_IDLE)
             start.assert_not_called()
 
     def test_numpad_stop_not_stored(self):

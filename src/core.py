@@ -1017,36 +1017,36 @@ class MacroManager:
     def start_global_hotkeys(self):
         """Khởi động bộ lắng nghe phím tắt toàn hệ thống cho tất cả kịch bản."""
         self.stop_global_hotkeys()
-        if self.shortcuts_suspended or self.script_activation == 'mouse':
+        if self.shortcuts_suspended:
             return
 
         hotkey_map = {}
 
-        # 1. Phím tắt Bắt đầu / Dừng học thao tác
-        norm_rec = normalize_hotkey(self.hotkey_record_str)
-        if norm_rec and self.script_activation == 'hotkey':
-            hotkey_map[norm_rec] = self._on_hotkey_toggle_record
-
-        # 2. Phím tắt Dừng khẩn cấp
+        # Phím Dừng khẩn cấp (mặc định ESC) luôn hoạt động ở cả chế độ chuột lẫn phím.
         norm_panic = normalize_hotkey(self.hotkey_panic_str)
         if norm_panic:
             hotkey_map[norm_panic] = self._on_hotkey_panic
 
-        # 3. Phím tắt riêng cho TỪNG kịch bản được kích hoạt (Enabled)
-        for profile in self.profiles:
-            if self.script_activation != 'hotkey' or not profile.enabled:
-                continue
-            norm_hk = normalize_hotkey(profile.hotkey)
-            if norm_hk and norm_hk not in hotkey_map:
-                # Đóng gói profile vào callback
-                hotkey_map[norm_hk] = (lambda p=profile: self._on_hotkey_play_profile(p))
+        if self.script_activation == 'hotkey':
+            # 1. Phím tắt Bắt đầu / Dừng học thao tác
+            norm_rec = normalize_hotkey(self.hotkey_record_str)
+            if norm_rec:
+                hotkey_map[norm_rec] = self._on_hotkey_toggle_record
 
-        for action, hotkey in self.button_hotkeys.items():
-            if self.script_activation == 'mouse' and action in ('play', 'stop_record', 'work_run', 'work_learn'):
-                continue
-            if hotkey and (action == 'stop_record' or self.button_hotkey_scopes.get(action) == 'global'):
-                hotkey_map.setdefault(normalize_hotkey(hotkey), lambda name=action: self._on_command_hotkey(name))
+            # 2. Phím tắt riêng cho TỪNG kịch bản được kích hoạt (Enabled)
+            for profile in self.profiles:
+                if not profile.enabled:
+                    continue
+                norm_hk = normalize_hotkey(profile.hotkey)
+                if norm_hk and norm_hk not in hotkey_map:
+                    hotkey_map[norm_hk] = (lambda p=profile: self._on_hotkey_play_profile(p))
 
+            for action, hotkey in self.button_hotkeys.items():
+                if hotkey and (action == 'stop_record' or self.button_hotkey_scopes.get(action) == 'global'):
+                    hotkey_map.setdefault(normalize_hotkey(hotkey), lambda name=action: self._on_command_hotkey(name))
+
+        if not hotkey_map:
+            return
         try:
             self._global_hotkeys = keyboard.GlobalHotKeys(hotkey_map,
                 win32_event_filter=MacroRecorder._filter_keyboard_event)
@@ -1087,11 +1087,13 @@ class MacroManager:
             self.on_command(action)
 
     def _on_hotkey_panic(self):
-        if self.script_activation != 'hotkey': return
+        # Dừng luồng phát ngay lập tức (<1ms) thay vì đợi nhịp vòng lặp UI.
+        if self.state == self.STATE_PLAYING:
+            self.player.stop()
         if self.on_panic:
             self.on_panic()
-        else:
-            self.stop_playing()
+        elif self.state == self.STATE_RECORDING:
+            self.stop_recording()
 
     def _on_hotkey_toggle_record(self):
         if self.script_activation != 'hotkey':
@@ -1124,7 +1126,7 @@ class MacroManager:
         self.recorder.control_hotkeys = [self.hotkey_record_str, self.hotkey_panic_str,
                                          self.button_hotkeys.get('stop_record', '')]
         if self.script_activation == 'mouse':
-            self.recorder.control_hotkeys = []
+            self.recorder.control_hotkeys = [self.hotkey_panic_str] if self.hotkey_panic_str else []
         self.recorder.start()
         self._set_state(self.STATE_RECORDING)
 

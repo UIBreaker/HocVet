@@ -4,40 +4,59 @@ import tkinter as tk
 from tkinter import ttk
 
 # ==========================================
-# RETRO HARDWARE COLOR PALETTE (Braun / Dieter Rams)
+# RETRO HARDWARE COLOR PALETTE (Braun / Dieter Rams Studio)
 # ==========================================
-VINTAGE_BG = "#e7dfce"             # Nền kem cổ điển tổng thể
-VINTAGE_CARD_BG = "#f5f1e5"        # Nền thẻ bề mặt mờ nhạt
-VINTAGE_CARD_BORDER = "#c9c1b1"    # Viền thẻ nổi nhẹ
-VINTAGE_INNER_GROOVE = "#ded8c9"   # Rãnh thụt / khe trượt
-VINTAGE_TEXT_HEAD = "#3e3a35"      # Chữ tiêu đề tối màu
-VINTAGE_TEXT_BODY = "#585249"      # Chữ thông tin chung
-VINTAGE_TEXT_MUTED = "#8c8579"     # Chữ phụ / ghi chú
+VINTAGE_BG = "#ece6da"             # Nền kem studio ấm sạch
+VINTAGE_CARD_BG = "#faf7f0"        # Nền thẻ bề mặt ngà sắc nét
+VINTAGE_CARD_BORDER = "#d6cebf"    # Viền thẻ tinh gọn
+VINTAGE_INNER_GROOVE = "#e4ddd0"   # Rãnh thụt / bề mặt phụ
+VINTAGE_TEXT_HEAD = "#231f1b"      # Chữ tiêu đề độ tương phản cao
+VINTAGE_TEXT_BODY = "#4d473f"      # Chữ nội dung rõ nét
+VINTAGE_TEXT_MUTED = "#7d766b"     # Chữ phụ / ghi chú
 
-BTN_YELLOW_TOP = "#e8b056"
-BTN_YELLOW_BOT = "#b88232"
-BTN_YELLOW_TXT = "#433214"
+BTN_YELLOW_TOP = "#e5a646"
+BTN_YELLOW_BOT = "#b57b24"
+BTN_YELLOW_TXT = "#2c1e07"
 
-BTN_GREEN_TOP = "#8eb77c"
-BTN_GREEN_BOT = "#638c52"
-BTN_GREEN_TXT = "#243a1c"
+BTN_GREEN_TOP = "#6ca66e"
+BTN_GREEN_BOT = "#487c4b"
+BTN_GREEN_TXT = "#ffffff"
 
-BTN_BLUE_TOP = "#96c5dc"
-BTN_BLUE_BOT = "#699bb3"
-BTN_BLUE_TXT = "#1c3848"
+BTN_BLUE_TOP = "#6fa8c7"
+BTN_BLUE_BOT = "#477c99"
+BTN_BLUE_TXT = "#ffffff"
 
-BTN_RED_TOP = "#d65c4f"
-BTN_RED_BOT = "#a42a2a"
+BTN_RED_TOP = "#d94f43"
+BTN_RED_BOT = "#a62c22"
 BTN_RED_TXT = "#ffffff"
 
-BTN_BEIGE_TOP = "#e3ded4"
-BTN_BEIGE_BOT = "#bcb5a7"
-BTN_BEIGE_TXT = "#4d4841"
+BTN_BEIGE_TOP = "#f1ece1"
+BTN_BEIGE_BOT = "#c7bfb0"
+BTN_BEIGE_TXT = "#2f2b26"
 
 FONT_HEADER = ("Segoe UI", 12, "bold")
 FONT_TITLE = ("Segoe UI", 9, "bold")
 FONT_BODY = ("Segoe UI", 9)
 FONT_BTN = ("Segoe UI", 9, "bold")
+
+
+def rounded_rect_points(x1, y1, x2, y2, r, steps=5):
+    """Tạo danh sách tọa độ góc bo tròn thật (cung tròn) thay cho đa giác spline bị méo."""
+    r = max(0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+    if r <= 0:
+        return [x1, y1, x2, y1, x2, y2, x1, y2]
+    corners = (
+        (x2 - r, y1 + r, -math.pi / 2, 0.0),
+        (x2 - r, y2 - r, 0.0, math.pi / 2),
+        (x1 + r, y2 - r, math.pi / 2, math.pi),
+        (x1 + r, y1 + r, math.pi, 1.5 * math.pi),
+    )
+    pts = []
+    for cx, cy, start, end in corners:
+        for i in range(steps + 1):
+            angle = start + (end - start) * i / steps
+            pts.extend((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    return pts
 
 
 def adjust_color(hex_color: str, factor: float) -> str:
@@ -71,45 +90,51 @@ def apply_theme(root, scale):
     style.theme_use('clam')
     style.configure('.', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_HEAD, font=FONT_BODY)
     style.configure('TFrame', background=VINTAGE_CARD_BG)
-    style.configure('TNotebook', background=VINTAGE_BG, borderwidth=0, tabmargins=[round(8*scale), round(6*scale), round(8*scale), 0])
-    style.configure('TNotebook.Tab', font=('Segoe UI', 10, 'bold'), padding=(round(14*scale), round(7*scale)),
-                    background=BTN_BEIGE_TOP, bordercolor=VINTAGE_CARD_BORDER)
+    style.configure('TNotebook', background=VINTAGE_BG, borderwidth=0, tabmargins=[round(10*scale), round(6*scale), round(10*scale), 0])
+    style.configure('TNotebook.Tab', font=('Segoe UI Semibold', 9), padding=(round(14*scale), round(7*scale)),
+                    background='#e2dcd0', bordercolor=VINTAGE_CARD_BORDER, lightcolor='#e2dcd0')
     style.map('TNotebook.Tab',
-              background=[('selected', VINTAGE_CARD_BG), ('active', adjust_color(BTN_BEIGE_TOP, 1.06))],
-              foreground=[('selected', '#181512'), ('active', '#2b2723'), ('!selected', '#665f54')],
+              background=[('selected', VINTAGE_CARD_BG), ('active', adjust_color('#e2dcd0', 1.05))],
+              foreground=[('selected', '#181512'), ('active', '#2b2723'), ('!selected', '#635c51')],
               lightcolor=[('selected', VINTAGE_CARD_BG)],
               bordercolor=[('selected', VINTAGE_CARD_BORDER)])
-    style.configure('Horizontal.TProgressbar',background=BTN_RED_TOP,troughcolor=VINTAGE_INNER_GROOVE)
+    style.configure('Horizontal.TProgressbar', background=BTN_RED_TOP, troughcolor=VINTAGE_INNER_GROOVE,
+                    bordercolor=VINTAGE_CARD_BORDER, lightcolor=BTN_RED_TOP, darkcolor=BTN_RED_BOT, thickness=round(8*scale))
     style.configure('TLabel', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_BODY)
     style.configure('TCheckbutton', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_BODY,
                     padding=round(4 * scale))
     style.map('TCheckbutton', background=[('active', VINTAGE_CARD_BG)])
-    style.configure('TEntry', fieldbackground='#fffdf8', padding=round(5 * scale),
+    style.configure('TRadiobutton', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_BODY,
+                    padding=round(4 * scale))
+    style.map('TRadiobutton', background=[('active', VINTAGE_CARD_BG)])
+    style.configure('TEntry', fieldbackground='#ffffff', padding=round(5 * scale),
                     bordercolor=VINTAGE_CARD_BORDER, lightcolor=VINTAGE_CARD_BORDER)
-    style.configure('TCombobox', fieldbackground='#fffdf8', background=BTN_BEIGE_TOP,
-                    arrowcolor=VINTAGE_TEXT_HEAD, padding=round(4 * scale))
-    style.map('TCombobox', fieldbackground=[('readonly', '#fffdf8')],
+    style.configure('TSpinbox', fieldbackground='#ffffff', background=BTN_BEIGE_TOP,
+                    arrowcolor=VINTAGE_TEXT_HEAD, bordercolor=VINTAGE_CARD_BORDER, padding=round(4 * scale))
+    style.configure('TCombobox', fieldbackground='#ffffff', background=BTN_BEIGE_TOP,
+                    arrowcolor=VINTAGE_TEXT_HEAD, bordercolor=VINTAGE_CARD_BORDER, padding=round(5 * scale))
+    style.map('TCombobox', fieldbackground=[('readonly', '#ffffff')],
               selectbackground=[('readonly', BTN_BLUE_TOP)], selectforeground=[('readonly', BTN_BLUE_TXT)])
-    style.configure('Profile.TCombobox', padding=(round(8*scale), round(6*scale)))
+    style.configure('Profile.TCombobox', padding=(round(10*scale), round(6*scale)))
     for name, top, bottom, text in (
             ('TButton', BTN_BEIGE_TOP, BTN_BEIGE_BOT, BTN_BEIGE_TXT),
             ('Primary.TButton', BTN_GREEN_TOP, BTN_GREEN_BOT, BTN_GREEN_TXT),
             ('Info.TButton', BTN_BLUE_TOP, BTN_BLUE_BOT, BTN_BLUE_TXT),
             ('Danger.TButton', BTN_RED_TOP, BTN_RED_BOT, BTN_RED_TXT)):
         style.configure(name, background=top, foreground=text, bordercolor=bottom,
-                        lightcolor=top, darkcolor=bottom, relief='raised', borderwidth=2,
-                        font=FONT_BTN, padding=(round(10*scale), round(6*scale)), focusthickness=2)
-        style.map(name, background=[('disabled', VINTAGE_INNER_GROOVE), ('pressed', bottom), ('active', adjust_color(top, 1.08))],
+                        lightcolor=adjust_color(top, 1.06), darkcolor=bottom, relief='raised', borderwidth=1,
+                        font=FONT_BTN, padding=(round(11*scale), round(6*scale)), focusthickness=1)
+        style.map(name, background=[('disabled', VINTAGE_INNER_GROOVE), ('pressed', bottom), ('active', adjust_color(top, 1.07))],
                   foreground=[('disabled', VINTAGE_TEXT_MUTED)], relief=[('pressed', 'sunken')])
     style.configure('TSeparator', background=VINTAGE_CARD_BORDER)
-    style.configure('TScrollbar', background=BTN_RED_TOP, troughcolor=VINTAGE_INNER_GROOVE,
+    style.configure('TScrollbar', background=BTN_BEIGE_BOT, troughcolor=VINTAGE_INNER_GROOVE,
                     arrowcolor=VINTAGE_TEXT_HEAD, bordercolor=VINTAGE_CARD_BORDER)
-    style.configure('RetroHardware.Vertical.TScrollbar', background=BTN_RED_TOP,
+    style.configure('RetroHardware.Vertical.TScrollbar', background=BTN_BEIGE_BOT,
                     troughcolor=VINTAGE_INNER_GROOVE, arrowcolor=VINTAGE_TEXT_HEAD)
-    style.configure('RetroHardware.Treeview', background='#fffdf8', fieldbackground='#fffdf8',
-                    foreground=VINTAGE_TEXT_HEAD, font=FONT_BODY, rowheight=round(28*scale), borderwidth=0)
+    style.configure('RetroHardware.Treeview', background='#ffffff', fieldbackground='#ffffff',
+                    foreground=VINTAGE_TEXT_HEAD, font=FONT_BODY, rowheight=round(29*scale), borderwidth=0)
     style.configure('RetroHardware.Treeview.Heading', background=VINTAGE_INNER_GROOVE,
-                    foreground=VINTAGE_TEXT_HEAD, font=FONT_TITLE, relief='flat', padding=round(6*scale))
+                    foreground=VINTAGE_TEXT_HEAD, font=FONT_TITLE, relief='flat', padding=(round(8*scale), round(7*scale)))
     style.map('RetroHardware.Treeview', background=[('selected', BTN_BLUE_TOP)],
               foreground=[('selected', BTN_BLUE_TXT)])
 
@@ -125,22 +150,22 @@ def create_dialog(parent, title, subtitle='', size=(640, 420), modal=True):
     height = min(round(size[1] * scale), parent.winfo_screenheight() - 80)
     win.geometry(f'{width}x{height}')
     win.minsize(min(width, round(460*scale)), min(height, round(320*scale)))
-    header = tk.Frame(win, bg=VINTAGE_BG, padx=16, pady=12)
+    header = tk.Frame(win, bg=VINTAGE_BG, padx=18, pady=12)
     header.pack(fill=tk.X)
-    tk.Label(header, text=f'{APP_NAME.upper()}  /  {APP_VERSION}', bg=VINTAGE_BG,
-             fg=VINTAGE_TEXT_MUTED, font=FONT_TITLE).pack(anchor='w')
+    tk.Label(header, text=f'{APP_NAME.upper()}  ·  v{APP_VERSION}', bg=VINTAGE_INNER_GROOVE,
+             fg=VINTAGE_TEXT_BODY, font=('Segoe UI', 8, 'bold'), padx=8, pady=2).pack(anchor='w')
     tk.Label(header, text=title, bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD,
-             font=('Bahnschrift SemiCondensed', 19)).pack(anchor='w', pady=(4, 0))
+             font=('Bahnschrift SemiCondensed', 19, 'bold')).pack(anchor='w', pady=(6, 0))
     if subtitle:
         label = tk.Label(header, text=subtitle, bg=VINTAGE_BG, fg=VINTAGE_TEXT_BODY,
                          font=FONT_BODY, justify='left', anchor='w', wraplength=width-48)
-        label.pack(fill=tk.X, pady=(6, 0))
+        label.pack(fill=tk.X, pady=(4, 0))
         win.bind('<Configure>', lambda event: label.configure(wraplength=max(200, win.winfo_width()-48))
                  if event.widget is win else None, add='+')
-    win.footer = ttk.Frame(win, padding=(16, 8, 16, 12))
+    win.footer = ttk.Frame(win, padding=(18, 10, 18, 14))
     win.footer.pack(side=tk.BOTTOM, fill=tk.X)
     win.body = ttk.Frame(win, padding=16, relief='solid', borderwidth=1)
-    win.body.pack(fill=tk.BOTH, expand=True, padx=14, pady=(0, 4))
+    win.body.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 4))
     if modal:
         win.grab_set()
     return win

@@ -1,3 +1,20 @@
+# Học Vẹt v0.25.5
+
+- **Dừng khẩn cấp bằng phím `Esc` mọi lúc**: Phím dừng khẩn cấp (`ESC` mặc định) luôn hoạt động ở cả chế độ chỉ dùng chuột lẫn chế độ phím tắt; dừng luồng phát tức thì (<1 ms), hủy đếm ngược / dừng học an toàn mà không ghi `Esc` vào kịch bản, và tự im lặng khi ứng dụng đang rảnh để không làm phiền phần mềm khác.
+- **Tối ưu tốc độ mở ứng dụng**: Loại bỏ các thư viện nặng (`PIL`, `pystray`, `workspace_ui`, `extensions_ui`, `conditions`) khỏi đường khởi động ban đầu, thay icon tab thoát bằng đồ họa thuần Tk, bỏ gọi lặp DPI/theme và hiển thị cửa sổ mượt không nháy.
+- **Nâng cấp giao diện chuyên nghiệp**: Bảng màu Braun/studio sắc nét tương phản cao, nút 3D bo tròn cung tròn chuẩn, thanh trượt tốc độ có vạch tiến độ màu đỏ theo mức chọn, thẻ mục đánh số (`01`, `02`, `03`), khu vực dừng khẩn cấp riêng biệt, bảng bước xen kẽ màu hàng và bảng điều khiển nổi có viền nhấn đỏ kèm nút `■ Dừng · Esc`.
+- **Tổ chức lại mã nguồn gọn gàng**: Tách rõ `src/`, `tests/`, `assets/`, `scripts/`.
+
+## Nâng cấp và tải về
+
+Đóng phiên bản đang chạy rồi thay EXE hoặc giải nén ZIP mới. Dữ liệu và cài đặt được giữ tại `%LOCALAPPDATA%\HocVet`; không xóa thư mục này.
+
+- `HocVet.exe`: chạy trực tiếp trên Windows, không cần Python.
+- `HocVet-v0.25.5-Windows.zip`: ứng dụng, README, ảnh hướng dẫn và giấy phép.
+- `SHA256SUMS.txt`: mã kiểm tra EXE và ZIP.
+
+---
+
 # Học Vẹt v0.22.1
 
 - Tinh chỉnh hiệu ứng mượt mà và nút bấm micro-animation phản hồi xúc giác cơ học (có thể bật/tắt trong Cài đặt `animations_enabled`), tối ưu khởi động ứng dụng nhanh tức thì thông qua nạp lười mô-đun.
