@@ -65,7 +65,7 @@ class FeaturesTest(unittest.TestCase):
         player.keyboard_controller.press.assert_not_called()
 
     def setUp(self):
-        parent = Path(__file__).parent / 'build' / 'test-features'
+        parent = Path(__file__).resolve().parent.parent / 'build' / 'test-features'
         parent.mkdir(parents=True, exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(dir=parent)
         self.folder = Path(self.temporary.name)
@@ -589,7 +589,7 @@ class UITest(unittest.TestCase):
         import tkinter as tk
         import ui
         self.ui = ui
-        parent = Path(__file__).parent / 'build' / 'test-features'
+        parent = Path(__file__).resolve().parent.parent / 'build' / 'test-features'
         parent.mkdir(parents=True, exist_ok=True)
         self.temporary = tempfile.TemporaryDirectory(dir=parent)
         self.addCleanup(self.temporary.cleanup)

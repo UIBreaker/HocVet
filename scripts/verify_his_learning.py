@@ -1,11 +1,14 @@
 """Kiểm thử tích hợp học rồi chạy nhiều hàng trên HIS giả lập (Windows)."""
 import argparse
 import json
+import sys
 import tempfile
 import time
 import tkinter as tk
 from pathlib import Path
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
 from playwright.sync_api import sync_playwright
 from pynput import keyboard,mouse
@@ -15,7 +18,7 @@ from ui import HocVetApp
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--fixture',type=Path,default=Path(__file__).resolve().parent.parent/'GiaLapHis'/'ban-chay-truc-tiep.html',help='Trang HTML HIS giả lập trên máy')
+    parser.add_argument('--fixture',type=Path,default=Path(__file__).resolve().parent.parent.parent/'GiaLapHis'/'ban-chay-truc-tiep.html',help='Trang HTML HIS giả lập trên máy')
     parser.add_argument('--auto-advance',action='store_true',help='Giả lập HIS tự chuyển ô khi ngày / tháng đủ hai chữ số')
     args=parser.parse_args()
     fixture=args.fixture.resolve()

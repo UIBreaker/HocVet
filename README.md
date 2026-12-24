@@ -193,22 +193,22 @@ python main.py
 Kiểm thử:
 
 ```powershell
-python test_core.py
-python -m unittest -v test_features test_theme test_workspace test_overlay_input test_his test_date_paste test_single_instance
+python tests/test_core.py
+python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 Kiểm thử tích hợp Edge, cửa sổ Windows mẫu và phát chuột xuyên qua bảng nổi (cần Microsoft Edge; bài kiểm thử bảng nổi dùng chuột thật trên cửa sổ mẫu rồi trả lại vị trí cũ):
 
 ```powershell
 $env:HOCVET_INTEGRATION = '1'
-python -m unittest -v test_workspace.IntegrationTests test_overlay_input.NativePassThroughTests
+python -m unittest -v tests.test_workspace.IntegrationTests tests.test_overlay_input.NativePassThroughTests
 ```
 
 Kiểm thử học qua giao diện rồi phát lại 5 ngày ở 1× và 10× trên trang HIS giả lập:
 
 ```powershell
-python verify_his_learning.py --fixture "C:\duong-dan\HIS-mau.html"
-python verify_his_learning.py --fixture "C:\duong-dan\HIS-mau.html" --auto-advance
+python scripts/verify_his_learning.py --fixture "C:\duong-dan\HIS-mau.html"
+python scripts/verify_his_learning.py --fixture "C:\duong-dan\HIS-mau.html" --auto-advance
 ```
 
 Trang mẫu cần các ô `birth_day`, `birth_month`, `birth_year`, `birth_extra`, `full_name` và thứ tự Tab ngày → tháng → năm. Cả hai bài đều chọn kiểu mặc định tự nhận biết chuyển ô; bài thứ hai mô phỏng HIS tự chuyển ô. Báo cáo từng hàng và ảnh kiểm tra nằm trong `build/his-learning/` (trang thường) và `build/his-learning-auto/` (tự chuyển ô). Bài này dùng Chrome và chuột / bàn phím thật; chạy riêng sau các bài giao diện khác.
@@ -217,7 +217,7 @@ Trang mẫu cần các ô `birth_day`, `birth_month`, `birth_year`, `birth_extra
 
 ```powershell
 python -m pip install pyinstaller
-python build_release.py
+python scripts/build_release.py
 ```
 
-Lệnh trên kiểm thử, tạo EXE, gói ZIP và `dist/SHA256SUMS.txt`. Phiên bản chạy lấy từ `app_info.py`; kiểu giao diện chung nằm trong `ui_theme.py`.
+Lệnh trên kiểm thử, tạo EXE, gói ZIP và `dist/SHA256SUMS.txt`. Mã nguồn đặt trong `src/` (phiên bản ở `src/app_info.py`, giao diện chung ở `src/ui_theme.py`), tài nguyên ở `assets/`, kiểm thử ở `tests/`, và kịch bản đóng gói ở `scripts/`.

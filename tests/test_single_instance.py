@@ -1,3 +1,4 @@
+from pathlib import Path
 import subprocess
 import sys
 import unittest
@@ -5,6 +6,8 @@ import uuid
 from unittest.mock import Mock,patch
 
 from single_instance import SingleInstance
+
+SRC_DIR = Path(__file__).resolve().parent.parent / 'src'
 
 
 class InstanceTests(unittest.TestCase):
@@ -31,7 +34,7 @@ class InstanceTests(unittest.TestCase):
         try:
             self.assertTrue(first.primary);self.assertFalse(first.requested())
             code='from single_instance import SingleInstance; import sys; x=SingleInstance(sys.argv[1]); print(x.primary); x.close()'
-            children=[subprocess.Popen([sys.executable,'-c',code,name],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(6)]
+            children=[subprocess.Popen([sys.executable,'-c',code,name],cwd=SRC_DIR,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True) for _ in range(6)]
             for child in children:
                 stdout,stderr=child.communicate(timeout=10)
                 self.assertEqual(child.returncode,0,stderr)
@@ -45,7 +48,7 @@ class InstanceTests(unittest.TestCase):
     def test_crashed_primary_does_not_leave_stale_lock(self):
         name='HocVet.Test.'+uuid.uuid4().hex
         code='from single_instance import SingleInstance; import sys; x=SingleInstance(sys.argv[1]); print(x.primary,flush=True); sys.stdin.read()'
-        child=subprocess.Popen([sys.executable,'-c',code,name],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        child=subprocess.Popen([sys.executable,'-c',code,name],cwd=SRC_DIR,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         try:
             self.assertEqual(child.stdout.readline().strip(),'True')
             second=SingleInstance(name)

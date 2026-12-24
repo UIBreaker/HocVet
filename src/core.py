@@ -658,7 +658,7 @@ class MacroStorage:
         if not target.exists() and not target.with_suffix('.json.bak').exists():
             app_folder = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
             candidates = [app_folder / 'scripts_library.json', Path.cwd() / 'scripts_library.json']
-            if app_folder.name.lower() == 'dist':
+            if app_folder.name.lower() in ('dist', 'src'):
                 candidates.append(app_folder.parent / 'scripts_library.json')
             for legacy in dict.fromkeys(candidates):
                 if legacy.is_file() and legacy.resolve() != target.resolve():

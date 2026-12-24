@@ -72,7 +72,9 @@ def get_resource_path(relative_path: str) -> str:
     """Lấy đường dẫn tài nguyên chuẩn xác kể cả khi chạy từ mã nguồn hoặc file .exe đóng gói."""
     if hasattr(sys, "_MEIPASS"):
         return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), relative_path)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    asset = os.path.join(root, "assets", relative_path)
+    return asset if os.path.exists(asset) else os.path.join(root, relative_path)
 
 
 def create_tray_icon_image():

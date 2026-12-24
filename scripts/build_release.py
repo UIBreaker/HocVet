@@ -7,6 +7,10 @@ import sys
 import zipfile
 import types
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT / 'src') not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT / 'src'))
+
 from app_info import APP_VERSION
 
 
@@ -21,7 +25,7 @@ def verify_bundled_sources(root):
     for name in ('ui','core','app_info','ui_theme','retro_controls','record_notice','overlay_input',
                  'workspace','workspace_ui','his_environment','extensions_ui','sheet_grid','clipboard_text','date_paste','focused_input','single_instance'):
         bundled=archive.extract(name)
-        source=compile((root/(name+'.py')).read_bytes(),bundled.co_filename,'exec')
+        source=compile((root/'src'/(name+'.py')).read_bytes(),bundled.co_filename,'exec')
         if not same(bundled,source):raise ValueError(f'File đóng gói còn mã cũ: {name}. Hãy tạo lại thư mục build của phiên bản này.')
 
 
@@ -53,10 +57,10 @@ def package_release(root):
 
 
 if __name__ == '__main__':
-    project = Path(__file__).resolve().parent
+    project = PROJECT_ROOT
     for command in (
-            [sys.executable, '-X', 'utf8', 'test_core.py'],
-            [sys.executable, '-X', 'utf8', '-m', 'unittest', '-v', 'test_features', 'test_theme', 'test_workspace', 'test_overlay_input', 'test_his', 'test_date_paste', 'test_single_instance'],
+            [sys.executable, '-X', 'utf8', 'tests/test_core.py'],
+            [sys.executable, '-X', 'utf8', '-m', 'unittest', '-v', 'tests.test_features', 'tests.test_theme', 'tests.test_workspace', 'tests.test_overlay_input', 'tests.test_his', 'tests.test_date_paste', 'tests.test_single_instance'],
             [sys.executable, '-m', 'PyInstaller', '--noconfirm','--workpath',str(project/'build'/f'release-{APP_VERSION}'),'HocVet.spec']):
         subprocess.run(command, cwd=project, check=True)
     verify_bundled_sources(project)

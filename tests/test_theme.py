@@ -229,7 +229,7 @@ class ThemeTests(unittest.TestCase):
 class PackageTests(unittest.TestCase):
     def test_package_manifest_and_checksums_exclude_personal_library(self):
         from build_release import package_release
-        folder = Path(__file__).parent / 'build' / 'test-packages'
+        folder = Path(__file__).resolve().parent.parent / 'build' / 'test-packages'
         folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=folder) as temporary:
             root = Path(temporary)

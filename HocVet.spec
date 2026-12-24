@@ -1,4 +1,9 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+import sys
+
+sys.path.insert(0, os.path.abspath('src'))
+
 from app_info import APP_NAME, APP_VERSION
 from PyInstaller.utils.win32.versioninfo import (
     VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct,
@@ -21,9 +26,9 @@ product_version = VSVersionInfo(
 
 a = Analysis(
     ['main.py'],
-    pathex=[],
+    pathex=['src'],
     binaries=[],
-    datas=[('app_icon.png', '.'), ('app_icon.ico', '.')],
+    datas=[('assets/app_icon.png', '.'), ('assets/app_icon.ico', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
@@ -54,5 +59,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['app_icon.ico'],
+    icon=['assets/app_icon.ico'],
 )

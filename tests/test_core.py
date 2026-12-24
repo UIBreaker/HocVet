@@ -5,11 +5,14 @@ Không cần cài đặt thêm framework nào ngoài thư viện chuẩn.
 """
 
 import os
+from pathlib import Path
 import sys
 import tempfile
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 if sys.platform == "win32":
     try:

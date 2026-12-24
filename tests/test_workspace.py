@@ -28,7 +28,7 @@ class Backend:
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
-        folder=Path(__file__).parent/'build'/'test-workspace';folder.mkdir(parents=True,exist_ok=True)
+        folder=Path(__file__).resolve().parent.parent/'build'/'test-workspace';folder.mkdir(parents=True,exist_ok=True)
         self.temp=tempfile.TemporaryDirectory(dir=folder);self.addCleanup(self.temp.cleanup)
         self.events=queue.Queue();self.backend=Backend()
         self.engine=WorkspaceEngine(self.temp.name,lambda *event:self.events.put(event),lambda mode:self.backend)
@@ -122,7 +122,7 @@ class NativeRoutingTests(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('HOCVET_INTEGRATION')=='1','Integration runs explicitly against local fixtures')
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
-        folder=Path(__file__).parent/'build'/'test-integration';folder.mkdir(parents=True,exist_ok=True)
+        folder=Path(__file__).resolve().parent.parent/'build'/'test-integration';folder.mkdir(parents=True,exist_ok=True)
         self.temp=tempfile.TemporaryDirectory(dir=folder);self.addCleanup(self.temp.cleanup)
 
     def test_real_headless_edge_uses_own_input_and_renders(self):
