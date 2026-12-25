@@ -4,35 +4,35 @@ import tkinter as tk
 from tkinter import ttk
 
 # ==========================================
-# RETRO HARDWARE COLOR PALETTE (Braun / Dieter Rams Studio)
+# MODERN KEYCAP DESK PALETTE (IBM Model M + Parrot Icon)
 # ==========================================
-VINTAGE_BG = "#ece6da"             # Nền kem studio ấm sạch
-VINTAGE_CARD_BG = "#faf7f0"        # Nền thẻ bề mặt ngà sắc nét
-VINTAGE_CARD_BORDER = "#d6cebf"    # Viền thẻ tinh gọn
-VINTAGE_INNER_GROOVE = "#e4ddd0"   # Rãnh thụt / bề mặt phụ
-VINTAGE_TEXT_HEAD = "#231f1b"      # Chữ tiêu đề độ tương phản cao
-VINTAGE_TEXT_BODY = "#4d473f"      # Chữ nội dung rõ nét
-VINTAGE_TEXT_MUTED = "#7d766b"     # Chữ phụ / ghi chú
+VINTAGE_BG = "#eae4d7"             # Vỏ bàn phím cơ cổ điển ấm sạch
+VINTAGE_CARD_BG = "#fcfbf7"        # Mặt phím PBT ngà sáng sắc nét
+VINTAGE_CARD_BORDER = "#cfc7b6"    # Viền vách phím
+VINTAGE_INNER_GROOVE = "#dfd8c8"   # Hốc phím / bề mặt rãnh
+VINTAGE_TEXT_HEAD = "#261e16"      # Nâu gỗ trầm (mặt bàn) độ tương phản cao
+VINTAGE_TEXT_BODY = "#54473a"      # Nâu gỗ ấm cho nội dung
+VINTAGE_TEXT_MUTED = "#7d7061"     # Chữ phụ ấm
 
-BTN_YELLOW_TOP = "#e5a646"
-BTN_YELLOW_BOT = "#b57b24"
-BTN_YELLOW_TXT = "#2c1e07"
+BTN_YELLOW_TOP = "#f27d32"         # Cam trán chú vẹt (HỌC)
+BTN_YELLOW_BOT = "#c45714"
+BTN_YELLOW_TXT = "#ffffff"
 
-BTN_GREEN_TOP = "#6ca66e"
-BTN_GREEN_BOT = "#487c4b"
+BTN_GREEN_TOP = "#2fb344"          # Xanh lá lông cánh vẹt (CHẠY)
+BTN_GREEN_BOT = "#1e8731"
 BTN_GREEN_TXT = "#ffffff"
 
-BTN_BLUE_TOP = "#6fa8c7"
-BTN_BLUE_BOT = "#477c99"
+BTN_BLUE_TOP = "#1e88b5"           # Xanh ngọc đỉnh đầu & chóp cánh (DANH SÁCH)
+BTN_BLUE_BOT = "#146185"
 BTN_BLUE_TXT = "#ffffff"
 
-BTN_RED_TOP = "#d94f43"
-BTN_RED_BOT = "#a62c22"
+BTN_RED_TOP = "#dc3e35"            # Phím ESC đỏ kinh điển (DỪNG / XÓA)
+BTN_RED_BOT = "#a6261e"
 BTN_RED_TXT = "#ffffff"
 
-BTN_BEIGE_TOP = "#f1ece1"
-BTN_BEIGE_BOT = "#c7bfb0"
-BTN_BEIGE_TXT = "#2f2b26"
+BTN_BEIGE_TOP = "#f7f4ec"          # Mặt phím PBT cổ điển
+BTN_BEIGE_BOT = "#bfb6a4"
+BTN_BEIGE_TXT = "#2b2219"
 
 FONT_HEADER = ("Segoe UI", 12, "bold")
 FONT_TITLE = ("Segoe UI", 9, "bold")
@@ -91,15 +91,15 @@ def apply_theme(root, scale):
     style.configure('.', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_HEAD, font=FONT_BODY)
     style.configure('TFrame', background=VINTAGE_CARD_BG)
     style.configure('TNotebook', background=VINTAGE_BG, borderwidth=0, tabmargins=[round(10*scale), round(6*scale), round(10*scale), 0])
-    style.configure('TNotebook.Tab', font=('Segoe UI Semibold', 9), padding=(round(14*scale), round(7*scale)),
-                    background='#e2dcd0', bordercolor=VINTAGE_CARD_BORDER, lightcolor='#e2dcd0')
+    style.configure('TNotebook.Tab', font=('Segoe UI Semibold', 9), padding=(round(16*scale), round(8*scale)),
+                    background='#dfd8c8', bordercolor=VINTAGE_CARD_BORDER, lightcolor='#dfd8c8')
     style.map('TNotebook.Tab',
-              background=[('selected', VINTAGE_CARD_BG), ('active', adjust_color('#e2dcd0', 1.05))],
-              foreground=[('selected', '#181512'), ('active', '#2b2723'), ('!selected', '#635c51')],
+              background=[('selected', VINTAGE_CARD_BG), ('active', '#e7e1d3')],
+              foreground=[('selected', '#261e16'), ('active', '#3b2f24'), ('!selected', '#6d6051')],
               lightcolor=[('selected', VINTAGE_CARD_BG)],
               bordercolor=[('selected', VINTAGE_CARD_BORDER)])
-    style.configure('Horizontal.TProgressbar', background=BTN_RED_TOP, troughcolor=VINTAGE_INNER_GROOVE,
-                    bordercolor=VINTAGE_CARD_BORDER, lightcolor=BTN_RED_TOP, darkcolor=BTN_RED_BOT, thickness=round(8*scale))
+    style.configure('Horizontal.TProgressbar', background=BTN_GREEN_TOP, troughcolor=VINTAGE_INNER_GROOVE,
+                    bordercolor=VINTAGE_CARD_BORDER, lightcolor=BTN_GREEN_TOP, darkcolor=BTN_GREEN_BOT, thickness=round(8*scale))
     style.configure('TLabel', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_BODY)
     style.configure('TCheckbutton', background=VINTAGE_CARD_BG, foreground=VINTAGE_TEXT_BODY,
                     padding=round(4 * scale))

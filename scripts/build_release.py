@@ -22,7 +22,7 @@ def verify_bundled_sources(root):
         if isinstance(left,types.CodeType):
             return isinstance(right,types.CodeType) and left.co_code==right.co_code and left.co_names==right.co_names and len(left.co_consts)==len(right.co_consts) and all(same(a,b) for a,b in zip(left.co_consts,right.co_consts))
         return left==right
-    for name in ('ui','core','app_info','ui_theme','retro_controls','record_notice','overlay_input',
+    for name in ('ui','core','app_info','ui_theme','retro_controls','record_notice','overlay_input','sound_fx','conditions',
                  'workspace','workspace_ui','his_environment','extensions_ui','sheet_grid','clipboard_text','date_paste','focused_input','single_instance'):
         bundled=archive.extract(name)
         source=compile((root/'src'/(name+'.py')).read_bytes(),bundled.co_filename,'exec')
@@ -60,7 +60,7 @@ if __name__ == '__main__':
     project = PROJECT_ROOT
     for command in (
             [sys.executable, '-X', 'utf8', 'tests/test_core.py'],
-            [sys.executable, '-X', 'utf8', '-m', 'unittest', '-v', 'tests.test_features', 'tests.test_theme', 'tests.test_workspace', 'tests.test_overlay_input', 'tests.test_his', 'tests.test_date_paste', 'tests.test_single_instance'],
+            [sys.executable, '-X', 'utf8', '-m', 'unittest', '-v', 'tests.test_features', 'tests.test_theme', 'tests.test_workspace', 'tests.test_overlay_input', 'tests.test_his', 'tests.test_date_paste', 'tests.test_single_instance', 'tests.test_list_scroll', 'tests.test_sound_fx'],
             [sys.executable, '-m', 'PyInstaller', '--noconfirm','--workpath',str(project/'build'/f'release-{APP_VERSION}'),'HocVet.spec']):
         subprocess.run(command, cwd=project, check=True)
     verify_bundled_sources(project)

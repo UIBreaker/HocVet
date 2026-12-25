@@ -1,21 +1,20 @@
-# Học Vẹt · v0.25.5
+# Học Vẹt · v0.26.0
 
 Trợ lý ghi và phát lại thao tác chuột / bàn phím trên Windows, dành cho công việc văn phòng và phần mềm HIS.
 
 **Tác giả:** Nhật Nam ([@UIBreaker](https://github.com/UIBreaker)) · **Giấy phép:** [MIT](LICENSE)
 
-## Có gì mới trong 0.25.5
+## Có gì mới trong 0.26.0
 
-- **Dừng khẩn cấp bằng `Esc` mọi lúc**: Nhấn `Esc` để dừng ngay kịch bản đang chạy, hủy đếm ngược hoặc dừng học ở cả chế độ chuột lẫn chế độ phím; bỏ qua im lặng khi ứng dụng đang rảnh.
-- **Mở ứng dụng nhanh hơn**: Nạp lười `PIL`, `pystray` và các panel phụ (`extensions_ui`, `workspace_ui`), dùng icon thuần Tk cho tab thoát và bỏ khởi tạo lặp DPI/theme.
-- **Giao diện nâng cấp chuyên nghiệp**: Bảng màu studio tương phản cao, nút 3D bo tròn chuẩn, thanh tốc độ có vạch tiến độ đỏ, thẻ mục đánh số (`01`, `02`, `03`), thanh dừng khẩn cấp riêng và bảng nổi gọn nét hơn.
-- **Cấu trúc mã nguồn gọn gàng**: Tổ chức lại theo `src/`, `tests/`, `assets/`, `scripts/`.
+- **Danh sách tự chạy & cuộn thông minh (`list_next`)**: Tự nhận diện chiều cao dòng, đo pixel cuộn thực tế, tự dừng khi hết dòng trống/chạm đáy và hỗ trợ `on_timeout` (`skip_loop` bỏ qua vòng, `stop_ok` dừng sạch).
+- **Âm thanh phím cơ & tiếng vẹt (`sound_fx`)**: Tổng hợp âm switch phím cơ, tiếng `tick` thanh tốc độ và âm báo trong bộ nhớ (không cần file ngoài), có nút bật/tắt trong Cài đặt.
+- **Giao diện Modern Keycap Desk & sửa bước tiện lợi**: Bảng màu bàn phím cơ PBT + sắc vẹt tương phản cao, thanh gạt tốc độ có khấc, đổi thứ tự bước và xóa gọn trọn cặp bấm chuột.
 
 Chi tiết tại [ghi chú phát hành](RELEASE_NOTES.md).
 
 ## Tải và chạy
 
-Tải **HocVet.exe** hoặc **HocVet-v0.25.5-Windows.zip** tại [bản phát hành 0.25.5](https://github.com/UIBreaker/HocVet/releases/tag/v0.25.5); **SHA256SUMS.txt** dùng để kiểm tra file tải về. Xem bản mới nhất tại [GitHub Releases](https://github.com/UIBreaker/HocVet/releases/latest). Giải nén ZIP rồi chạy **Học Vẹt.exe**, hoặc chạy trực tiếp **HocVet.exe**; không cần cài Python. Chế độ Web riêng cần Microsoft Edge đã cài. Giao diện hiển thị tên **Học Vẹt**; kho mã tại **UIBreaker/HocVet**.
+Tải **HocVet.exe** hoặc **HocVet-v0.26.0-Windows.zip** tại [bản phát hành 0.26.0](https://github.com/UIBreaker/HocVet/releases/tag/v0.26.0); **SHA256SUMS.txt** dùng để kiểm tra file tải về. Xem bản mới nhất tại [GitHub Releases](https://github.com/UIBreaker/HocVet/releases/latest). Giải nén ZIP rồi chạy **Học Vẹt.exe**, hoặc chạy trực tiếp **HocVet.exe**; không cần cài Python. Chế độ Web riêng cần Microsoft Edge đã cài. Giao diện hiển thị tên **Học Vẹt**; kho mã tại **UIBreaker/HocVet**.
 
 Đóng phiên bản đang chạy trước khi mở EXE mới. Nếu nâng cấp từ bản trước 0.21.0, đóng hết các phiên cũ một lần để cơ chế một phiên có hiệu lực. Dữ liệu và cài đặt được giữ trong `%LOCALAPPDATA%\HocVet`; không xóa thư mục này khi nâng cấp.
 
@@ -194,7 +193,7 @@ Kiểm thử:
 
 ```powershell
 python tests/test_core.py
-python -m unittest discover -s tests -p "test_*.py" -v
+python -m unittest discover -s tests -t . -p "test_*.py" -v
 ```
 
 Kiểm thử tích hợp Edge, cửa sổ Windows mẫu và phát chuột xuyên qua bảng nổi (cần Microsoft Edge; bài kiểm thử bảng nổi dùng chuột thật trên cửa sổ mẫu rồi trả lại vị trí cũ):

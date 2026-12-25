@@ -206,8 +206,17 @@ class Retro3DButton(tk.Canvas):
         self._cancel_anim()
         self._draw()
 
+    @staticmethod
+    def _play_key_sound(kind: str):
+        try:
+            import sound_fx
+            sound_fx.play(kind)
+        except Exception:
+            pass
+
     def _activate(self, event=None):
         if self.state != 'disabled' and self.command:
+            self._play_key_sound('key_down')
             if self.animations_enabled:
                 self._animate_press_release(self.command)
             else:
@@ -227,7 +236,7 @@ class Retro3DButton(tk.Canvas):
                 self._anim_timer = self.after(16, step, idx + 1)
             else:
                 self._anim_timer = None
-        self.offset = 2.0
+        self.offset = 3.0
         self._draw()
         self._anim_timer = self.after(16, step, 0)
         command()
@@ -237,7 +246,8 @@ class Retro3DButton(tk.Canvas):
 
     def _draw(self):
         self.delete("all")
-        offset = round(self.offset)
+        hover_lift = -1 if (self.hovered and not self.pressed and self.state != "disabled" and self.offset == 0.0) else 0
+        offset = round(self.offset) + hover_lift
         w, h = self.width, self.height
         r = self.radius
 
@@ -246,36 +256,59 @@ class Retro3DButton(tk.Canvas):
             b_col = VINTAGE_CARD_BORDER
             txt_col = VINTAGE_TEXT_MUTED
             highlight_col = None
+            dish_col = None
         else:
             if self.pressed:
-                t_col = adjust_color(self.top_color, 0.93)
+                t_col = adjust_color(self.top_color, 0.92)
                 highlight_col = None
+                dish_col = adjust_color(self.top_color, 0.96)
             elif self.hovered:
                 t_col = adjust_color(self.top_color, 1.07)
-                highlight_col = adjust_color(self.top_color, 1.24)
+                highlight_col = adjust_color(self.top_color, 1.25)
+                dish_col = adjust_color(self.top_color, 1.12)
             else:
                 t_col = self.top_color
-                highlight_col = adjust_color(self.top_color, 1.16)
+                highlight_col = adjust_color(self.top_color, 1.18)
+                dish_col = adjust_color(self.top_color, 1.05)
             b_col = self.bot_color
             txt_col = self.text_color
 
-        # Bóng đổ mềm + chân đế 3D cơ học
-        self._draw_round_rect(2, 4, w - 2, h - 1, r, fill='#cfc7b8', outline="")
-        self._draw_round_rect(2, 2, w - 2, h - 2, r, fill=b_col, outline="")
-        # Nắp phím chuyển động theo offset
-        self._draw_round_rect(2, 2 + offset, w - 2, h - 5 + offset, r, fill=t_col, outline="")
-        # Viền phản quang tinh tế mép trên
+        # Hốc phím cơ thụt xuống (key well) + vách nghiêng keycap 3D
+        self._draw_round_rect(1, 2, w - 1, h, r + 1, fill='#cdc5b4', outline="")
+        self._draw_round_rect(2, 2, w - 2, h - 1, r, fill=b_col, outline="")
+        # Mặt nắp phím PBT chuyển động dọc theo offset nhấn
+        top_y = max(1, 2 + offset)
+        bot_y = min(h - 2, h - 5 + offset)
+        self._draw_round_rect(3, top_y, w - 3, bot_y, max(2, r - 1), fill=t_col, outline="")
+        # Lòng phím hơi lõm đặc trưng bàn phím cơ cổ điển
+        if dish_col and bot_y - top_y >= 24 and w >= 72:
+            self._draw_round_rect(7, top_y + 3, w - 7, bot_y - 3, max(2, r - 3), fill=dish_col, outline="")
+        # Viền phản quang tinh tế mép trên (tắt khi nhấn kịch đáy)
         if highlight_col and not self.pressed and h > 20:
-            self.create_line(4 + r, 3 + offset, w - 4 - r, 3 + offset, fill=highlight_col, width=1)
-        self.create_text(
-            w // 2,
-            (h // 2 - 2) + offset,
-            text=self.text,
-            fill=txt_col,
-            font=self.font,
-            width=max(20, w - 16),
-            justify='center',
-        )
+            self.create_line(5 + r, top_y + 1, w - 5 - r, top_y + 1, fill=highlight_col, width=1)
+
+        # Tự tách ký hiệu phím tắt (F8 / F9 / ESC) lên góc keycap nếu đủ cao
+        main_txt, legend = self.text, None
+        if h >= 42 and w >= 120 and ' · ' in self.text:
+            left, right = self.text.rsplit(' · ', 1)
+            if 1 <= len(right) <= 6 and ' ' not in right:
+                main_txt, legend = left, right
+
+        center_y = (top_y + bot_y) // 2
+        if legend:
+            badge_w = max(24, len(legend) * 7 + 10)
+            bx2, bx1 = w - 9, w - 9 - badge_w
+            by1, by2 = top_y + 5, top_y + 20
+            badge_bg = adjust_color(b_col, 0.92) if self.state != 'disabled' else VINTAGE_CARD_BORDER
+            self._draw_round_rect(bx1, by1, bx2, by2, 4, fill=badge_bg, outline="")
+            self.create_text((bx1 + bx2) // 2, (by1 + by2) // 2, text=legend, fill=txt_col, font=('Segoe UI', 7, 'bold'))
+            self.create_text((w - badge_w // 2) // 2 + 2, center_y, text=main_txt, fill=txt_col, font=self.font,
+                             width=max(20, w - badge_w - 20), justify='center')
+        else:
+            self.create_text(
+                w // 2, center_y, text=main_txt, fill=txt_col, font=self.font,
+                width=max(20, w - 16), justify='center',
+            )
 
     def _on_press(self, event):
         if self.state == "disabled":
@@ -284,6 +317,7 @@ class Retro3DButton(tk.Canvas):
         self.pressed = True
         self._cancel_anim()
         self.offset = 3.0
+        self._play_key_sound('key_down')
         self._draw()
 
     def _on_release(self, event):
@@ -291,6 +325,7 @@ class Retro3DButton(tk.Canvas):
             return
         self.pressed = False
         self._cancel_anim()
+        self._play_key_sound('key_up')
         if self.animations_enabled:
             # Độ nảy lò xo cơ học (spring rebound): 2.0 -> 0.5 -> -0.8 (nảy) -> 0.0 (về vị trí)
             frames = [2.0, 0.5, -0.8, 0.0]
@@ -384,6 +419,7 @@ class HocVetApp:
             'clear_actions': self._cmd_clear_actions,
             'wait_window': lambda: self._cmd_add_condition('wait_window'),
             'wait_image': lambda: self._cmd_add_condition('wait_image'),
+            'list_next': lambda: self._cmd_add_condition('list_next'),
             'edit_condition': self._cmd_edit_condition,
             'details': self._toggle_details,
             'prev_page': lambda: self._change_preview(-1),
@@ -561,15 +597,15 @@ class HocVetApp:
                        expand=parent is getattr(self, 'details', None), padx=18, pady=(4, 3))
 
         heading = tk.Frame(container, bg=VINTAGE_BG)
-        heading.pack(fill=tk.X, pady=(0, 3))
+        heading.pack(fill=tk.X, pady=(0, 4))
         parts = section_name.split('  ', 1)
         if len(parts) == 2 and parts[0].isdigit():
             tk.Label(heading, text=parts[0], font=('Segoe UI', 8, 'bold'),
-                     bg=VINTAGE_TEXT_HEAD, fg=VINTAGE_CARD_BG, padx=6, pady=1).pack(side=tk.LEFT, padx=(2, 8))
-            tk.Label(heading, text=parts[1], font=('Bahnschrift SemiCondensed', 13, 'bold'),
+                     bg='#2c2219', fg='#fcfbf7', padx=7, pady=1).pack(side=tk.LEFT, padx=(2, 8))
+            tk.Label(heading, text=parts[1], font=('Segoe UI Semibold', 10),
                      bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD).pack(side=tk.LEFT)
         else:
-            tk.Label(heading, text=section_name, font=('Bahnschrift SemiCondensed', 14, 'bold'),
+            tk.Label(heading, text=section_name, font=('Segoe UI Semibold', 11),
                      bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD).pack(side=tk.LEFT, padx=2)
 
         card = tk.Frame(
@@ -578,17 +614,17 @@ class HocVetApp:
             highlightbackground=VINTAGE_CARD_BORDER,
             highlightthickness=1,
             padx=16,
-            pady=8,
+            pady=10,
         )
         card.pack(fill=tk.BOTH, expand=True)
-        tk.Frame(container, height=2, bg='#cec6b6').pack(fill=tk.X, padx=(2, 1))
+        tk.Frame(container, height=2, bg='#d4cbb9').pack(fill=tk.X, padx=(2, 1))
         return card
 
     def _build_ui(self):
         status_wrap = tk.Frame(self.root, bg=VINTAGE_CARD_BORDER)
         status_wrap.pack(side=tk.BOTTOM, fill=tk.X)
         tk.Frame(status_wrap, height=1, bg=VINTAGE_CARD_BORDER).pack(fill=tk.X)
-        self.status_banner = tk.Label(status_wrap, text='●  SẴN SÀNG', bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD,
+        self.status_banner = tk.Label(status_wrap, text='●  SẴN SÀNG', bg='#eaf4ee', fg='#166534',
                                       font=('Segoe UI Semibold', 9), pady=7, padx=16, anchor='w', wraplength=720)
         self.status_banner.pack(fill=tk.X)
         self.tabs = ttk.Notebook(self.root)
@@ -596,11 +632,10 @@ class HocVetApp:
         self.content = tk.Frame(self.tabs, bg=VINTAGE_BG)
         self.details = tk.Frame(self.tabs, bg=VINTAGE_BG)
         self.settings_tab = tk.Frame(self.tabs, bg=VINTAGE_BG)
-        self.extensions_tab = tk.Frame(self.tabs, bg=VINTAGE_BG)
+        self.extensions_tab = tk.Frame(self.root, bg=VINTAGE_BG)
         self.exit_tab = tk.Frame(self.tabs, bg=VINTAGE_BG)
         for frame, label in ((self.content, 'Chính'), (self.details, 'Chi tiết / sửa bước'),
-                             (self.settings_tab, 'Cài đặt'), (self.extensions_tab, 'Tính năng mở rộng'),
-                             (self.exit_tab, 'Thoát toàn bộ')):
+                             (self.settings_tab, 'Cài đặt'), (self.exit_tab, 'Thoát toàn bộ')):
             self.tabs.add(frame, text=label)
         self._exit_tab_image = _create_exit_badge_icon(self.root, max(12, round(13 * self.dpi_scale)))
         self.tabs.tab(self.exit_tab, image=self._exit_tab_image, compound='left')
@@ -612,68 +647,113 @@ class HocVetApp:
             self._shortcut_commands[f'work_{name}'] = lambda m=method: getattr(self.workspace, m)()
         self._shortcut_commands['work_learn'] = lambda: self.workspace.learn(from_hotkey=True)
         self._shortcut_commands['work_run'] = lambda: self.workspace.run(from_hotkey=True)
-        header = tk.Frame(self.content, bg=VINTAGE_BG, padx=20, pady=7)
+
+        header = tk.Frame(self.content, bg=VINTAGE_BG, padx=18, pady=9)
         header.pack(fill=tk.X)
         brand = tk.Frame(header, bg=VINTAGE_BG)
         brand.pack(side=tk.LEFT)
-        tk.Label(brand, text='HỌC VẸT', bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD,
+        # Khung ảnh biểu tượng chú vẹt gõ phím cơ đặc trưng
+        self._header_parrot_photo = None
+        png_path = get_resource_path('app_icon.png')
+        if os.path.exists(png_path):
+            try:
+                from PIL import Image, ImageTk
+                icon_px = max(36, round(40 * self.dpi_scale))
+                im = Image.open(png_path).convert('RGB').resize((icon_px, icon_px), Image.Resampling.LANCZOS)
+                self._header_parrot_photo = ImageTk.PhotoImage(im)
+                badge_frame = tk.Frame(brand, bg='#2c2219', padx=2, pady=2)
+                badge_frame.pack(side=tk.LEFT, padx=(0, 10))
+                tk.Label(badge_frame, image=self._header_parrot_photo, bg='#2c2219', bd=0).pack()
+            except Exception:
+                pass
+        brand_text = tk.Frame(brand, bg=VINTAGE_BG)
+        brand_text.pack(side=tk.LEFT)
+        brand_top = tk.Frame(brand_text, bg=VINTAGE_BG)
+        brand_top.pack(anchor='w')
+        tk.Label(brand_top, text='HỌC VẸT', bg=VINTAGE_BG, fg=VINTAGE_TEXT_HEAD,
                  font=('Bahnschrift SemiCondensed', 22, 'bold')).pack(side=tk.LEFT)
-        tk.Label(brand, text=f'v{APP_VERSION}', bg=VINTAGE_INNER_GROOVE, fg=VINTAGE_TEXT_BODY,
-                 font=('Segoe UI Semibold', 8), padx=7, pady=2).pack(side=tk.LEFT, padx=(10, 0), pady=(4, 0))
-        Retro3DButton(header, text='? Hướng dẫn', width=96, height=32, top_color=BTN_BEIGE_TOP,
+        tk.Label(brand_top, text=f'v{APP_VERSION}', bg='#dff4e3', fg='#1b7a2c',
+                 font=('Segoe UI Semibold', 8), padx=8, pady=2).pack(side=tk.LEFT, padx=(9, 0), pady=(4, 0))
+        tk.Label(brand_text, text='Trợ lý gõ & tự động hóa thao tác HIS', bg=VINTAGE_BG, fg=VINTAGE_TEXT_MUTED,
+                 font=('Segoe UI', 9)).pack(anchor='w')
+
+        header_right = tk.Frame(header, bg=VINTAGE_BG)
+        header_right.pack(side=tk.RIGHT)
+        # 3 đèn LED trạng thái kiểu bàn phím cơ IBM Model M (Sẵn sàng / Học / Chạy)
+        led_plate = tk.Frame(header_right, bg='#2c2219', padx=9, pady=4)
+        led_plate.pack(anchor='e', pady=(0, 5))
+        self._led_dots = {}
+        for led_key, led_lbl in (('idle', 'SẴN SÀNG'), ('rec', 'HỌC'), ('play', 'CHẠY')):
+            dot = tk.Canvas(led_plate, width=10, height=10, bg='#2c2219', highlightthickness=0)
+            dot.pack(side=tk.LEFT, padx=(0, 3))
+            dot.create_oval(1, 1, 9, 9, fill='#4a3e33', outline='#1b140e', tags=('bulb',))
+            self._led_dots[led_key] = dot
+            tk.Label(led_plate, text=led_lbl, bg='#2c2219', fg='#d6ccb8',
+                     font=('Segoe UI', 7, 'bold')).pack(side=tk.LEFT, padx=(0, 9 if led_key != 'play' else 0))
+        self._update_hardware_leds(MacroManager.STATE_IDLE)
+
+        util_row = tk.Frame(header_right, bg=VINTAGE_BG)
+        util_row.pack(anchor='e')
+        Retro3DButton(util_row, text='? Hướng dẫn', width=96, height=31, top_color=BTN_BEIGE_TOP,
                       bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._cmd_help).pack(side=tk.RIGHT)
-        Retro3DButton(header, text='⚙ Cài đặt', width=92, height=32, top_color=BTN_BEIGE_TOP,
-                      bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._cmd_open_settings).pack(side=tk.RIGHT, padx=(6, 6))
-        Retro3DButton(header, text='▼ Thu khay', width=98, height=32, top_color=BTN_BEIGE_TOP,
-                      bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._hide_to_tray).pack(side=tk.RIGHT, padx=(6, 0))
-        Retro3DButton(header, text='☰ Bảng nổi', width=106, height=32, top_color=BTN_BEIGE_TOP,
+        Retro3DButton(util_row, text='▼ Thu khay', width=94, height=31, top_color=BTN_BEIGE_TOP,
+                      bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._hide_to_tray).pack(side=tk.RIGHT, padx=(6, 6))
+        Retro3DButton(util_row, text='☰ Bảng nổi', width=102, height=31, top_color=BTN_BEIGE_TOP,
                       bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._toggle_controls).pack(side=tk.RIGHT)
-        tk.Frame(self.content, height=1, bg=VINTAGE_CARD_BORDER).pack(fill=tk.X, padx=18, pady=(0, 4))
-        select = self._create_section_card(self.content, '01  CHỌN KỊCH BẢN')
+        tk.Frame(self.content, height=1, bg=VINTAGE_CARD_BORDER).pack(fill=tk.X, padx=18, pady=(0, 6))
+
+        select = self._create_section_card(self.content, '01  KỊCH BẢN')
         choice_row = tk.Frame(select, bg=VINTAGE_CARD_BG)
         choice_row.pack(fill=tk.X)
         self.profile_choice = ttk.Combobox(choice_row, state='readonly', font=('Segoe UI Semibold', 10),
             height=8, style='Profile.TCombobox', postcommand=self._style_profile_dropdown)
-        self.profile_choice.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 10))
+        self.profile_choice.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 8))
         self.profile_choice.bind('<<ComboboxSelected>>', self._choose_profile)
-        self.btn_delete_profile = ttk.Button(choice_row, text='Xóa kịch bản', style='Danger.TButton',
+        self.btn_delete_profile = ttk.Button(choice_row, text='Xóa', style='Danger.TButton',
             command=self._cmd_delete_active_profile)
-        self.btn_delete_profile.pack(side=tk.RIGHT, padx=(8, 0))
-        Retro3DButton(choice_row, text='+ Tạo mới', width=102, height=34, top_color=BTN_BEIGE_TOP,
-                      bot_color=BTN_BEIGE_BOT, text_color=BTN_BEIGE_TXT, command=self._cmd_add_profile).pack(side=tk.RIGHT)
-        self.profile_summary = tk.Label(select, bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_MUTED,
+        self.btn_delete_profile.pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(choice_row, text='+ Tạo mới', style='Info.TButton', command=self._cmd_add_profile).pack(side=tk.RIGHT)
+        meta_row = tk.Frame(select, bg=VINTAGE_CARD_BG)
+        meta_row.pack(fill=tk.X, pady=(8, 0))
+        self.profile_summary = tk.Label(meta_row, bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_MUTED,
             font=FONT_BODY, anchor='w', justify='left')
-        self.profile_summary.pack(fill=tk.X, pady=(6, 0))
-        controls = self._create_section_card(self.content, '02  ĐIỀU CHỈNH')
+        self.profile_summary.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(meta_row, text='Chia sẻ', command=self._cmd_save_file).pack(side=tk.RIGHT, padx=(6, 0))
+        ttk.Button(meta_row, text='Nhập file', command=self._cmd_load_file).pack(side=tk.RIGHT, padx=(8, 0))
+        self.lbl_stats = tk.Label(meta_row, bg='#efeae0', fg=VINTAGE_TEXT_BODY, font=('Segoe UI Semibold', 8), padx=8, pady=2)
+        self.lbl_stats.pack(side=tk.RIGHT)
+
+        controls = self._create_section_card(self.content, '02  CẤU HÌNH CHẠY')
         track = tk.Frame(controls, bg=VINTAGE_CARD_BG)
         track.pack(fill=tk.X)
-        tk.Label(track, text='TỐC ĐỘ PHÁT', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_BODY, font=FONT_TITLE).pack(side=tk.LEFT)
-        self.speed_readout = tk.Label(track, text='1.0×', font=('Bahnschrift', 16, 'bold'), fg=BTN_RED_BOT, bg=VINTAGE_CARD_BG)
+        tk.Label(track, text='TỐC ĐỘ PHÁT', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_MUTED, font=('Segoe UI', 8, 'bold')).pack(side=tk.LEFT)
+        self.speed_readout = tk.Label(track, text='1.0×', font=('Bahnschrift', 16, 'bold'), fg=BTN_YELLOW_BOT, bg=VINTAGE_CARD_BG)
         self.speed_readout.pack(side=tk.RIGHT)
         self.speed_buttons = {}
         self.speed_slider = RetroSlider(controls, list(range(1, 11)), lambda value: self._set_speed(f'{value:g}x'),
             on_preview=lambda value:self.speed_readout.configure(text=f'{value:g}×'))
-        self.speed_slider.pack(fill=tk.X, pady=(2, 6))
-        options = tk.Frame(controls, bg=VINTAGE_CARD_BG)
+        self.speed_slider.pack(fill=tk.X, pady=(2, 8))
+        options = tk.Frame(controls, bg='#f4f0e6', highlightbackground='#d8d0c0', highlightthickness=1, padx=12, pady=8)
         options.pack(fill=tk.X)
-        tk.Label(options, text='Số lần chạy', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_HEAD, font=('Segoe UI Semibold', 9)).pack(side=tk.LEFT)
+        tk.Label(options, text='Số lần chạy', bg='#f4f0e6', fg=VINTAGE_TEXT_HEAD, font=('Segoe UI Semibold', 9)).pack(side=tk.LEFT)
         self.entry_loop = ttk.Spinbox(options, from_=0, to=9999, textvariable=self.loop_count_var, width=6, font=('Segoe UI', 10))
         self.entry_loop.pack(side=tk.LEFT, padx=(8, 4))
-        tk.Label(options, text='lần', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_BODY, font=('Segoe UI', 9)).pack(side=tk.LEFT, padx=(0, 24))
-        tk.Label(options, text='Nghỉ giữa các lần', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_HEAD, font=('Segoe UI Semibold', 9)).pack(side=tk.LEFT)
+        tk.Label(options, text='lần', bg='#f4f0e6', fg=VINTAGE_TEXT_BODY, font=('Segoe UI', 9)).pack(side=tk.LEFT, padx=(0, 24))
+        tk.Label(options, text='Nghỉ giữa các lần', bg='#f4f0e6', fg=VINTAGE_TEXT_HEAD, font=('Segoe UI Semibold', 9)).pack(side=tk.LEFT)
         self.entry_delay = ttk.Spinbox(options, from_=0, to=3600, increment=0.5, textvariable=self.loop_delay_var, width=6, font=('Segoe UI', 10))
         self.entry_delay.pack(side=tk.LEFT, padx=(8, 4))
-        tk.Label(options, text='giây', bg=VINTAGE_CARD_BG, fg=VINTAGE_TEXT_BODY, font=('Segoe UI', 9)).pack(side=tk.LEFT)
-        tk.Label(controls, text='1 lần = chạy một lần  ·  0 lần = chạy liên tục  ·  Nghỉ 0 giây = chạy ngay vòng tiếp theo', bg=VINTAGE_CARD_BG,
+        tk.Label(options, text='giây', bg='#f4f0e6', fg=VINTAGE_TEXT_BODY, font=('Segoe UI', 9)).pack(side=tk.LEFT)
+        tk.Label(controls, text='0 lần = chạy liên tục (tự dừng với Danh sách tự chạy)  ·  Nghỉ 0.1s để chạy lô nhanh hơn', bg=VINTAGE_CARD_BG,
                  fg=VINTAGE_TEXT_MUTED, font=FONT_BODY).pack(anchor='w', pady=(6, 0))
-        action = self._create_section_card(self.content, '03  HỌC & CHẠY')
+
+        action = self._create_section_card(self.content, '03  ĐIỀU KHIỂN')
         row = tk.Frame(action, bg=VINTAGE_CARD_BG)
         row.pack(fill=tk.X, pady=(2, 10))
         for column in range(3): row.columnconfigure(column, weight=1, uniform='actions')
-        self.btn_rec = Retro3DButton(row, text='● HỌC · F8', width=165, height=48, command=self._cmd_start_recording)
-        self.btn_play = Retro3DButton(row, text='► CHẠY · F9', width=165, height=48,
+        self.btn_rec = Retro3DButton(row, text='● HỌC · F8', width=165, height=50, command=self._cmd_start_recording)
+        self.btn_play = Retro3DButton(row, text='► CHẠY · F9', width=165, height=50,
             top_color=BTN_GREEN_TOP, bot_color=BTN_GREEN_BOT, text_color=BTN_GREEN_TXT, command=self._cmd_start_playing)
-        self.btn_stop = Retro3DButton(row, text='■ DỪNG HỌC', width=165, height=48,
+        self.btn_stop = Retro3DButton(row, text='■ DỪNG HỌC', width=165, height=50,
             top_color=BTN_BLUE_TOP, bot_color=BTN_BLUE_BOT, text_color=BTN_BLUE_TXT, command=self._cmd_stop_recording)
         for column, button in enumerate((self.btn_rec, self.btn_play, self.btn_stop)):
             button.grid(row=0, column=column, sticky='ew', padx=4)
@@ -684,47 +764,66 @@ class HocVetApp:
                             columnspan=3 if narrow else 1, sticky='ew', padx=4, pady=3)
         row.bind('<Configure>', arrange)
         self.btn_stop.configure_state('disabled')
-        panic_bar = tk.Frame(action, bg='#f4ede1', highlightbackground=VINTAGE_CARD_BORDER, highlightthickness=1, padx=8, pady=6)
+        panic_bar = tk.Frame(action, bg='#fbeee9', highlightbackground='#e6bfb4', highlightthickness=1, padx=10, pady=7)
         panic_bar.pack(fill=tk.X, padx=4, pady=(0, 2))
-        self.btn_panic = Retro3DButton(panic_bar, text='■ DỪNG KHẨN CẤP · ESC', width=224, height=34,
+        self.btn_panic = Retro3DButton(panic_bar, text='■ DỪNG KHẨN CẤP · ESC', width=216, height=34,
             top_color=BTN_RED_TOP, bot_color=BTN_RED_BOT, text_color=BTN_RED_TXT, command=self._cmd_emergency_stop)
         self.btn_panic.pack(side=tk.LEFT)
         self.workflow_hint = tk.StringVar()
-        tk.Label(panic_bar, textvariable=self.workflow_hint, bg='#f4ede1',
-                 fg=VINTAGE_TEXT_BODY, font=FONT_BODY, wraplength=340, justify='left').pack(side=tk.LEFT, padx=(12, 4))
-        file_row = tk.Frame(self.content, bg=VINTAGE_BG, padx=14, pady=5)
-        file_row.pack(fill=tk.X)
-        for label, command in (('Nhập kịch bản', self._cmd_load_file), ('Chia sẻ kịch bản', self._cmd_save_file),
-                               ('Chi tiết / sửa bước', self._toggle_details)):
-            ttk.Button(file_row, text=label, command=command).pack(side=tk.LEFT, padx=4, fill=tk.X, expand=True)
-        self.lbl_stats = tk.Label(self.content, bg=VINTAGE_BG, fg=VINTAGE_TEXT_MUTED, font=('Segoe UI Semibold', 9))
-        self.lbl_stats.pack(anchor='w', padx=22, pady=(0, 6))
-        detail_card = self._create_section_card(self.details, 'CÁC BƯỚC THAO TÁC')
+        tk.Label(panic_bar, textvariable=self.workflow_hint, bg='#fbeee9',
+                 fg='#7a241c', font=FONT_BODY, wraplength=350, justify='left').pack(side=tk.LEFT, padx=(12, 4))
+
+        detail_card = self._create_section_card(self.details, 'LUỒNG THAO TÁC')
         tools = tk.Frame(detail_card, bg=VINTAGE_CARD_BG)
-        tools.pack(fill=tk.X, pady=(0, 8))
-        for label, command in (('+ Chờ cửa sổ', lambda: self._cmd_add_condition('wait_window')),
-                ('+ Chờ ảnh', lambda: self._cmd_add_condition('wait_image')), ('Sửa điều kiện', self._cmd_edit_condition)):
-            ttk.Button(tools, text=label, command=command).pack(side=tk.LEFT, padx=(0, 4))
+        tools.pack(fill=tk.X, pady=(0, 6))
+        for label, command, style in (
+                ('+ Danh sách tự chạy', lambda: self._cmd_add_condition('list_next'), 'Info.TButton'),
+                ('+ Chờ ảnh / nút', lambda: self._cmd_add_condition('wait_image'), 'TButton'),
+                ('Sửa bước', self._cmd_edit_selected_step, 'TButton')):
+            ttk.Button(tools, text=label, style=style, command=command).pack(side=tk.LEFT, padx=(0, 6))
+        ttk.Button(tools, text='Xóa bước', style='Danger.TButton', command=self._cmd_delete_selected_action).pack(side=tk.RIGHT)
+
+        self.flow_canvas = tk.Canvas(detail_card, height=46, bg='#f4f0e6', highlightbackground='#d8d0c0', highlightthickness=1)
+        self.flow_canvas.pack(fill=tk.X, pady=(0, 6))
+        self.flow_canvas.bind('<Configure>', lambda e: self._draw_flow_strip())
+
+        self.detail_hint = tk.Label(
+            detail_card, bg='#e7f4fa', fg='#145573', font=('Segoe UI', 9),
+            anchor='w', justify='left', padx=10, pady=5, wraplength=640,
+            highlightbackground='#b5dced', highlightthickness=1,
+            text='Chọn bước bấm dòng đầu tiên rồi bấm "+ Danh sách tự chạy" để tự bấm từng người (tự cuộn nếu dài). Bấm đúp vào bước để sửa.',
+        )
+        self.detail_hint.pack(fill=tk.X, pady=(0, 6))
+        self.detail_hint.bind('<Configure>', lambda e: self.detail_hint.configure(wraplength=max(200, e.width - 22)))
+
         self.tree = ttk.Treeview(detail_card, columns=('stt', 'delay', 'type', 'detail'), show='headings',
                                  selectmode='browse', height=12, style='RetroHardware.Treeview')
-        self.tree.tag_configure('even', background='#ffffff')
-        self.tree.tag_configure('odd', background='#f6f2e9')
-        for name, label, width in (('stt', '#', 44), ('delay', 'Chờ', 66), ('type', 'Thao tác', 130), ('detail', 'Chi tiết', 300)):
+        self.tree.tag_configure('even', background='#fcfbf7', foreground='#261e16')
+        self.tree.tag_configure('odd', background='#f5f1e7', foreground='#261e16')
+        self.tree.tag_configure('release_row', background='#fcfbf7', foreground='#9c9183')
+        self.tree.tag_configure('list_row', background='#e6f4fa', foreground='#146185')
+        self.tree.tag_configure('cond_row', background='#fef3e7', foreground='#b34d10')
+        self.tree.tag_configure('his_row', background='#e8f7eb', foreground='#1b7a2c')
+        for name, label, width in (('stt', '#', 42), ('delay', 'Chờ', 64), ('type', 'Thao tác', 162), ('detail', 'Chi tiết', 320)):
             self.tree.heading(name, text=label)
             self.tree.column(name, width=width, minwidth=40, stretch=name=='detail')
         self.tree.pack(fill=tk.BOTH, expand=True)
-        edits = tk.Frame(self.details, bg=VINTAGE_BG, padx=20, pady=6)
-        edits.pack(fill=tk.X)
-        for label, command in (('Sửa độ trễ', self._cmd_edit_delay), ('Xóa bước', self._cmd_delete_selected_action), ('Xóa hết bước', self._cmd_clear_actions)):
-            ttk.Button(edits, text=label, command=command).pack(side=tk.LEFT, padx=4)
-        pages = tk.Frame(self.details, bg=VINTAGE_BG, padx=20, pady=6)
-        pages.pack(fill=tk.X)
-        self.prev_page = ttk.Button(pages, text='← Trang trước', command=lambda: self._change_preview(-1))
-        self.prev_page.pack(side=tk.LEFT)
-        self.preview_label = tk.Label(pages, bg=VINTAGE_BG, fg=VINTAGE_TEXT_MUTED, font=FONT_BODY)
-        self.preview_label.pack(side=tk.LEFT, padx=12)
-        self.next_page = ttk.Button(pages, text='Trang sau →', command=lambda: self._change_preview(1))
+        self.tree.bind('<Double-1>', lambda event: self._cmd_edit_selected_step())
+        self.tree.bind('<<TreeviewSelect>>', lambda event: self._update_detail_hint())
+        self.tree.bind('<MouseWheel>', lambda event: (self._change_preview(-1 if event.delta > 0 else 1), 'break')[1])
+
+        bottom_bar = tk.Frame(self.details, bg=VINTAGE_BG, padx=20, pady=8)
+        bottom_bar.pack(fill=tk.X)
+        for label, command in (('↑ Lên', lambda: self._cmd_move_action(-1)),
+                               ('↓ Xuống', lambda: self._cmd_move_action(1)),
+                               ('Xóa hết', self._cmd_clear_actions)):
+            ttk.Button(bottom_bar, text=label, command=command).pack(side=tk.LEFT, padx=(0, 6))
+        self.next_page = ttk.Button(bottom_bar, text='Sau →', command=lambda: self._change_preview(1))
         self.next_page.pack(side=tk.RIGHT)
+        self.preview_label = tk.Label(bottom_bar, bg=VINTAGE_BG, fg=VINTAGE_TEXT_MUTED, font=('Segoe UI Semibold', 9))
+        self.preview_label.pack(side=tk.RIGHT, padx=10)
+        self.prev_page = ttk.Button(bottom_bar, text='← Trước', command=lambda: self._change_preview(-1))
+        self.prev_page.pack(side=tk.RIGHT)
         self._refresh_profile_deck()
 
     def _toggle_details(self):
@@ -1196,8 +1295,12 @@ class HocVetApp:
         self._show_settings_page(0)
         tray_var = tk.BooleanVar(value=self.manager.minimize_to_tray_on_close)
         ttk.Checkbutton(panel, text='Thu nhỏ xuống khay khi bấm đóng [X]', variable=tray_var).pack(anchor='w')
+        toggles = ttk.Frame(panel)
+        toggles.pack(fill='x', pady=(4, 0))
         anim_var = tk.BooleanVar(value=self.manager.animations_enabled)
-        ttk.Checkbutton(panel, text='Bật hiệu ứng chuyển động & độ nảy nút bấm (Animations)', variable=anim_var).pack(anchor='w', pady=(4, 0))
+        ttk.Checkbutton(toggles, text='Hiệu ứng nảy phím cơ', variable=anim_var).pack(side='left', padx=(0, 18))
+        sound_var = tk.BooleanVar(value=self.manager.sounds_enabled)
+        ttk.Checkbutton(toggles, text='Âm thanh phím cơ & tiếng vẹt', variable=sound_var).pack(side='left')
         activation = self.activation_var = tk.StringVar(value=self.manager.script_activation)
         modes = ttk.Frame(panel)
         modes.pack(fill='x', pady=(6, 0))
@@ -1211,7 +1314,7 @@ class HocVetApp:
             previous = (self.manager.hotkey_record_str, self.manager.hotkey_panic_str,
                         dict(self.manager.button_hotkeys), dict(self.manager.button_hotkey_scopes),
                         self.manager.minimize_to_tray_on_close, self.manager.script_activation,
-                        self.manager.animations_enabled)
+                        self.manager.animations_enabled, self.manager.sounds_enabled)
             try:
                 if self.manager.state != MacroManager.STATE_IDLE:
                     raise ValueError('Hãy dừng ghi / chạy trước khi lưu cài đặt.')
@@ -1227,8 +1330,11 @@ class HocVetApp:
                 self.manager.apply_shortcuts(values, {name: 'global' if value.get() == 'Toàn cục' else 'app' for name, value in scopes.items()})
                 self.manager.minimize_to_tray_on_close = tray_var.get()
                 self.manager.animations_enabled = anim_var.get()
+                self.manager.sounds_enabled = sound_var.get()
                 Retro3DButton.animations_enabled = self.manager.animations_enabled
                 RetroSlider.animations_enabled = self.manager.animations_enabled
+                import sound_fx
+                sound_fx.set_enabled(self.manager.sounds_enabled)
                 if activation.get() not in ('mouse', 'hotkey'):
                     raise ValueError('Chọn cách kích hoạt kịch bản hợp lệ.')
                 self.manager.script_activation = activation.get()
@@ -1237,9 +1343,11 @@ class HocVetApp:
                 (self.manager.hotkey_record_str, self.manager.hotkey_panic_str,
                  self.manager.button_hotkeys, self.manager.button_hotkey_scopes,
                  self.manager.minimize_to_tray_on_close, self.manager.script_activation,
-                 self.manager.animations_enabled) = previous
+                 self.manager.animations_enabled, self.manager.sounds_enabled) = previous
                 Retro3DButton.animations_enabled = self.manager.animations_enabled
                 RetroSlider.animations_enabled = self.manager.animations_enabled
+                import sound_fx
+                sound_fx.set_enabled(self.manager.sounds_enabled)
                 messagebox.showerror('Không thể lưu phím tắt', str(error), parent=win)
                 return
             self._install_shortcuts()
@@ -1257,6 +1365,7 @@ class HocVetApp:
             for name, value in scopes.items():
                 value.set('Toàn cục' if name in ('show', 'stop_record') else 'Trong ứng dụng')
             anim_var.set(True)
+            sound_var.set(True)
         ttk.Button(buttons, text='Khôi phục phím mặc định', command=reset).pack(side=tk.LEFT)
         ttk.Button(buttons, text='Lưu cài đặt', style='Primary.TButton', command=save).pack(side=tk.RIGHT)
         ttk.Button(buttons, text='Hủy', command=lambda:self.tabs.select(self.content)).pack(side=tk.RIGHT, padx=8)
@@ -1702,7 +1811,21 @@ class HocVetApp:
         """Được gọi khi người dùng bấm phím tắt của một kịch bản từ bất kỳ đâu."""
         self._post(self._run_from_panel, profile.id, True)
 
+    def _update_hardware_leds(self, state: str):
+        if not hasattr(self, '_led_dots'):
+            return
+        colors = {
+            'idle': '#3ddc5b' if state == MacroManager.STATE_IDLE else '#4a3e33',
+            'rec': '#ff9347' if state in (MacroManager.STATE_RECORDING, MacroManager.STATE_COUNTDOWN) else '#4a3e33',
+            'play': '#38bdf8' if state == MacroManager.STATE_PLAYING else '#4a3e33',
+        }
+        for key, color in colors.items():
+            dot = self._led_dots.get(key)
+            if dot and dot.winfo_exists():
+                dot.itemconfigure('bulb', fill=color)
+
     def _handle_state_ui(self, state: str):
+        self._update_hardware_leds(state)
         if self.his_panel and state==MacroManager.STATE_PLAYING:self.his_panel.reset_progress()
         if self.his_panel:self.his_panel.sync_state()
         idle = state == MacroManager.STATE_IDLE and not self.manager.external_busy
@@ -1712,14 +1835,14 @@ class HocVetApp:
         p_name = active.name if active else "Mặc định"
         p_hk = active.hotkey if active else "F9"
 
-        self.status_banner.configure(bg={MacroManager.STATE_IDLE: '#e3ede3',
-                                         MacroManager.STATE_RECORDING: '#f6dedc',
-                                         MacroManager.STATE_PLAYING: '#dce9f4',
-                                         MacroManager.STATE_COUNTDOWN: '#f5e8cc'}[state])
+        self.status_banner.configure(bg={MacroManager.STATE_IDLE: '#ecfdf5',
+                                         MacroManager.STATE_RECORDING: '#fef2f2',
+                                         MacroManager.STATE_PLAYING: '#eff6ff',
+                                         MacroManager.STATE_COUNTDOWN: '#fffbeb'}[state])
         if state == MacroManager.STATE_IDLE:
             self._set_hud(
                 self._idle_status(),
-                fg='#28522b',
+                fg='#166534',
             )
             self.btn_rec.configure_state("normal")
             self.btn_stop.configure_state("disabled")
@@ -1801,40 +1924,202 @@ class HocVetApp:
     # ==========================================
     # QUẢN LÝ BẢNG KỊCH BẢN (TREEVIEW)
     # ==========================================
+    @staticmethod
+    def _pretty_key_name(raw_key: str) -> str:
+        mapping = {
+            'Key.enter': 'Enter', 'Key.tab': 'Tab', 'Key.esc': 'Esc', 'Key.space': 'Space',
+            'Key.backspace': 'Backspace', 'Key.delete': 'Delete',
+            'Key.ctrl_l': 'Ctrl', 'Key.ctrl_r': 'Ctrl', 'Key.alt_l': 'Alt', 'Key.alt_r': 'Alt',
+            'Key.shift': 'Shift', 'Key.shift_l': 'Shift', 'Key.shift_r': 'Shift',
+            'Key.up': '↑', 'Key.down': '↓', 'Key.left': '←', 'Key.right': '→',
+        }
+        return mapping.get(raw_key, raw_key[4:].upper() if raw_key.startswith('Key.') else raw_key)
+
+    @staticmethod
+    def _click_pair_indices(actions, idx):
+        if not (0 <= idx < len(actions)):
+            return ()
+        act = actions[idx]
+        if act.action_type != 'mouse_click':
+            return (idx,)
+        if act.pressed and idx + 1 < len(actions):
+            nxt = actions[idx + 1]
+            if (nxt.action_type == 'mouse_click' and nxt.pressed is False and nxt.button == act.button
+                    and nxt.x is not None and act.x is not None
+                    and abs(nxt.x - act.x) <= 6 and abs(nxt.y - act.y) <= 6):
+                return (idx, idx + 1)
+        if act.pressed is False and idx - 1 >= 0:
+            prv = actions[idx - 1]
+            if (prv.action_type == 'mouse_click' and prv.pressed is True and prv.button == act.button
+                    and prv.x is not None and act.x is not None
+                    and abs(prv.x - act.x) <= 6 and abs(prv.y - act.y) <= 6):
+                return (idx - 1, idx)
+        return (idx,)
+
+    @classmethod
+    def _clicks_inside_region(cls, actions, x, y, width, height):
+        """Tìm các cụm bấm chuột cố định nằm bên trong vùng danh sách (tránh bấm quay lại dòng 1)."""
+        if any(v is None for v in (x, y, width, height)):
+            return []
+        found = []
+        seen = set()
+        for idx, act in enumerate(actions):
+            if idx in seen or act.action_type != 'mouse_click' or act.x is None or act.y is None:
+                continue
+            if x <= act.x <= x + width and y <= act.y <= y + height:
+                pair = cls._click_pair_indices(actions, idx)
+                seen.update(pair)
+                found.append(pair)
+        return found
+
     def _format_action_display(self, action: MacroAction):
         act_type = action.action_type
+        timeout_hint = {'stop_ok': 'Dừng gọn', 'skip_loop': 'Bỏ qua vòng'}.get(action.on_timeout, 'Báo lỗi')
         if act_type == "mouse_click":
-            st = "Nhấn" if action.pressed else "Nhả"
-            btn = (action.button or "left").upper()
-            t_name = f"Chuột {btn} ({st})"
-            detail = f"Tọa độ: X={action.x}, Y={action.y}"
+            btn = {'left': 'trái', 'right': 'phải', 'middle': 'giữa'}.get((action.button or 'left').lower(), action.button or 'trái')
+            t_name = f"{'● Bấm' if action.pressed else '○ Nhả'} chuột {btn}"
+            detail = f"Vị trí ({action.x}, {action.y})"
         elif act_type == "mouse_move":
-            t_name = "Di chuột"
-            detail = f"Tọa độ: X={action.x}, Y={action.y}"
+            t_name = "→ Di chuột"
+            detail = f"Tới ({action.x}, {action.y})"
         elif act_type == "mouse_scroll":
-            t_name = "Cuộn chuột"
-            detail = f"Tại ({action.x}, {action.y}) | Cuộn: {action.dy}"
+            t_name = "↕ Cuộn chuột"
+            direction = 'xuống' if (action.dy or 0) < 0 else 'lên'
+            detail = f"Cuộn {direction} ({abs(action.dy or 0)} nấc) tại ({action.x}, {action.y})"
         elif act_type == 'wait_window':
-            t_name = 'Chờ cửa sổ'
-            detail = f'{action.window_title} | Tối đa {action.timeout:g}s (cửa sổ phía trước)'
+            t_name = '▣ Chờ cửa sổ'
+            detail = f'"{action.window_title}" · Tối đa {action.timeout:g}s · Hết hạn: {timeout_hint}'
         elif act_type == 'wait_image':
-            t_name = 'Chờ ảnh / nút'
-            detail = f'Vùng ({action.x}, {action.y}) | Tối đa {action.timeout:g}s | Sai số {action.tolerance:.0%}'
-        elif act_type in ('copy_field','paste_date'):
-            t_name='Dán ngày → 3 ô HIS' if act_type=='paste_date' else 'Lấy dữ liệu HIS'
-            detail=f'{action.data_label or action.data_field} · STT {action.data_row} + mỗi vòng kế tiếp'
+            t_name = '◉ Chờ ảnh / nút'
+            detail = f'Khớp ảnh ({action.x}, {action.y}) · Tối đa {action.timeout:g}s · Không khớp: {timeout_hint}'
+        elif act_type == 'list_next':
+            t_name = '☰ Danh sách tự chạy'
+            approx = max(1, int(action.height // action.row_height)) if action.height and action.row_height else 1
+            detail = f'Dòng 1 → hết (~{approx} dòng/khung, tự cuộn nếu có thanh cuộn) · {action.row_height:g}px/dòng'
+        elif act_type in ('copy_field', 'paste_date'):
+            t_name = '▤ Dán ngày → 3 ô HIS' if act_type == 'paste_date' else '▤ Lấy dữ liệu HIS'
+            detail = f'{action.data_label or action.data_field} · STT {action.data_row} + tự tăng mỗi vòng'
         elif act_type == "key_press":
-            t_name = "Nhấn phím"
-            detail = f"Phím: [{action.key}]"
+            t_name = "⌨ Nhấn phím"
+            detail = f"Phím [{self._pretty_key_name(action.key or '')}]"
         elif act_type == "key_release":
-            t_name = "Nhả phím"
-            detail = f"Phím: [{action.key}]"
+            t_name = "⌨ Nhả phím"
+            detail = f"Phím [{self._pretty_key_name(action.key or '')}]"
         else:
             t_name = act_type.upper()
             detail = str(action.to_dict())
 
         delay_str = f"{action.delay:.3f}s"
         return t_name, detail, delay_str
+
+    def _row_tag(self, action: MacroAction, index: int) -> str:
+        if action.action_type == 'list_next':
+            return 'list_row'
+        if action.action_type in ('wait_image', 'wait_window'):
+            return 'cond_row'
+        if action.action_type in ('copy_field', 'paste_date'):
+            return 'his_row'
+        if (action.action_type == 'mouse_click' and action.pressed is False) or action.action_type == 'key_release':
+            return 'release_row'
+        return 'odd' if index % 2 else 'even'
+
+    def _draw_flow_strip(self):
+        if not hasattr(self, 'flow_canvas') or not self.flow_canvas.winfo_exists():
+            return
+        canvas = self.flow_canvas
+        canvas.delete('all')
+        active = self.manager.get_active_profile()
+        if not active or not active.actions:
+            canvas.create_text(14, 22, anchor='w', fill=VINTAGE_TEXT_MUTED, font=('Segoe UI', 9),
+                               text='Sơ đồ trực quan các bước sẽ hiện tại đây sau khi bạn học thao tác.')
+            return
+        # Gộp cặp Bấm+Nhả thành 1 thẻ trực quan trên sơ đồ luồng
+        items = []
+        skip = set()
+        for idx, act in enumerate(active.actions):
+            if idx in skip:
+                continue
+            if act.action_type == 'mouse_click':
+                pair = self._click_pair_indices(active.actions, idx)
+                skip.update(pair)
+                if act.pressed is False and len(pair) == 1:
+                    continue
+                items.append((idx, f'● Bấm ({act.x},{act.y})', '#fcfbf7', '#bfb6a4', '#2b2219'))
+            elif act.action_type == 'list_next':
+                items.append((idx, '☰ Danh sách tự chạy', '#e6f4fa', '#1e88b5', '#146185'))
+            elif act.action_type == 'wait_image':
+                tag = ' · Bỏ qua' if act.on_timeout == 'skip_loop' else ' · Dừng gọn' if act.on_timeout == 'stop_ok' else ''
+                items.append((idx, f'◉ Chờ ảnh{tag}', '#fef3e7', '#f27d32', '#b34d10'))
+            elif act.action_type == 'wait_window':
+                items.append((idx, f'▣ Chờ {act.window_title[:12]}', '#fef3e7', '#f27d32', '#b34d10'))
+            elif act.action_type == 'key_press':
+                items.append((idx, f'⌨ {self._pretty_key_name(act.key or "")}', '#fcfbf7', '#bfb6a4', '#2b2219'))
+            elif act.action_type in ('copy_field', 'paste_date'):
+                items.append((idx, f'▤ {act.data_label or "HIS"}', '#e8f7eb', '#2fb344', '#1b7a2c'))
+            elif act.action_type == 'mouse_scroll':
+                items.append((idx, '↕ Cuộn', '#fcfbf7', '#bfb6a4', '#2b2219'))
+        max_w = max(500, canvas.winfo_width() or 680)
+        x = 10
+        for step_no, (orig_idx, label, bg, border, fg) in enumerate(items, start=1):
+            text = f'{step_no}. {label}'
+            pill_w = min(195, max(82, len(text) * 7 + 16))
+            if x + pill_w + 36 > max_w and step_no < len(items):
+                canvas.create_text(x + 4, 23, anchor='w', fill=VINTAGE_TEXT_MUTED, font=('Segoe UI Semibold', 8),
+                                   text=f'+{len(items) - step_no + 1} bước nữa')
+                break
+            tag = f'flow_{orig_idx}'
+            # Vẽ thẻ dạng mini-keycap 3D (có chân đế 2px ăn khớp giao diện bàn phím cơ)
+            canvas.create_polygon(rounded_rect_points(x, 10, x + pill_w, 39, 7), fill=border, outline='', tags=(tag,))
+            canvas.create_polygon(rounded_rect_points(x, 8, x + pill_w, 36, 7), fill=bg, outline=border, width=1, tags=(tag,))
+            canvas.create_text(x + pill_w // 2, 22, text=text, fill=fg, font=('Segoe UI Semibold', 8), tags=(tag,))
+            def pick(event, target=orig_idx):
+                self._preview_start = (target // 12) * 12
+                self._refresh_action_tree()
+                if str(target) in self.tree.get_children():
+                    self.tree.selection_set(str(target))
+                    self._update_detail_hint()
+            canvas.tag_bind(tag, '<Button-1>', pick)
+            canvas.tag_bind(tag, '<Enter>', lambda e: canvas.configure(cursor='hand2'))
+            canvas.tag_bind(tag, '<Leave>', lambda e: canvas.configure(cursor=''))
+            x += pill_w + 4
+            if step_no < len(items):
+                canvas.create_text(x + 6, 22, text='→', fill='#94a3b8', font=('Segoe UI', 9, 'bold'))
+                x += 16
+
+    def _update_detail_hint(self):
+        if not hasattr(self, 'detail_hint'):
+            return
+        active = self.manager.get_active_profile()
+        selected = self.tree.selection()
+        if not active or not active.actions:
+            self.detail_hint.configure(bg='#eff6ff', fg='#1e3a8a', highlightbackground='#bfdbfe',
+                text='Chưa có bước nào. Hãy bấm "Học thao tác" trên tab Chính rồi quay lại đây để thêm Danh sách tự chạy hoặc Chờ ảnh.')
+            return
+        # Cảnh báo ngay nếu còn cú bấm cố định nằm bên trong khung Danh sách tự chạy (dễ kéo ngược về dòng 1).
+        for act in active.actions:
+            if act.action_type == 'list_next':
+                clashes = self._clicks_inside_region(active.actions, act.x, act.y, act.width, act.height)
+                if clashes:
+                    first_clash = clashes[0][0] + 1
+                    self.detail_hint.configure(bg='#fef2f2', fg='#991b1b', highlightbackground='#fca5a5',
+                        text=f'⚠ Phát hiện bước #{first_clash:02d} (Bấm chuột) nằm TRONG khung Danh sách tự chạy — dễ bấm quay lại dòng 1 mỗi vòng! Hãy chọn bước #{first_clash:02d} rồi bấm "Xóa bước".')
+                    return
+        self.detail_hint.configure(bg='#eff6ff', fg='#1e3a8a', highlightbackground='#bfdbfe')
+        if not selected:
+            self.detail_hint.configure(text='Bấm vào thẻ trên sơ đồ hoặc dòng bên dưới để chọn · Bấm đúp để sửa · Lăn chuột để chuyển trang.')
+            return
+        idx = int(selected[0])
+        if not (0 <= idx < len(active.actions)):
+            return
+        act = active.actions[idx]
+        if act.action_type == 'list_next':
+            self.detail_hint.configure(text=f'Bước #{idx+1:02d}: Tự chọn dòng 1 → 2 → 3… (không có thanh cuộn tự dừng ở dòng cuối; có thanh cuộn tự kéo xuống). Bấm đúp để xem khung & chỉnh.')
+        elif act.action_type == 'wait_image':
+            self.detail_hint.configure(text=f'Bước #{idx+1:02d}: Kiểm tra nút trước khi bấm (tránh bấm nhầm Hủy thanh toán). Bấm đúp để xem ảnh mẫu hoặc đổi hành động khi không khớp.')
+        elif act.action_type == 'mouse_click':
+            self.detail_hint.configure(text=f'Bước #{idx+1:02d}: Bấm cố định tại ({act.x}, {act.y}). Nếu đây là bước bấm dòng đầu danh sách, bấm "+ Danh sách tự chạy" để tự chạy lần lượt.')
+        else:
+            self.detail_hint.configure(text=f'Bước #{idx+1:02d}: Dùng ↑/↓ để đổi thứ tự, bấm đúp để sửa, hoặc bấm + để chèn điều kiện lên trước bước này.')
 
     def _clear_tree(self):
         children = self.tree.get_children()
@@ -1846,6 +2131,8 @@ class HocVetApp:
         self._clear_tree()
         active = self.manager.get_active_profile()
         if not active:
+            self._draw_flow_strip()
+            self._update_detail_hint()
             return
         start = min(self._preview_start, max(0, (len(active.actions)-1)//12*12))
         self._preview_start = start
@@ -1854,10 +2141,13 @@ class HocVetApp:
         self.prev_page.configure(state='normal' if start else 'disabled')
         self.next_page.configure(state='normal' if end < len(active.actions) else 'disabled')
         for index in range(start, end):
-            t_name, detail, delay_str = self._format_action_display(active.actions[index])
+            action = active.actions[index]
+            t_name, detail, delay_str = self._format_action_display(action)
             self.tree.insert('', tk.END, iid=str(index), values=(f'{index+1:02d}', delay_str, t_name, detail),
-                             tags=('odd' if index % 2 else 'even',))
+                             tags=(self._row_tag(action, index),))
+        self._draw_flow_strip()
         self._update_stats()
+        self._update_detail_hint()
 
     def _update_stats(self):
         active = self.manager.get_active_profile()
@@ -1865,8 +2155,64 @@ class HocVetApp:
         total = len(actions)
         total_time = sum(act.delay for act in actions)
         if active:
-            self.profile_summary.configure(text=f'{total:,} bước thao tác   •   Phím chạy: {active.hotkey or "Chưa gán"}   •   {len(self.manager.profiles)} kịch bản đã lưu')
-        self.lbl_stats.configure(text=f"Thao tác: {total:03d}   ·   Tổng thời gian: {total_time:.2f}s   ·   Dừng khẩn cấp: [{self.manager.hotkey_panic_str}]")
+            self.profile_summary.configure(text=f'{total:,} bước thao tác  ·  Phím chạy: {active.hotkey or "Chưa gán"}  ·  {len(self.manager.profiles)} kịch bản')
+        self.lbl_stats.configure(text=f"{total_time:.2f}s / vòng  ·  Dừng: [{self.manager.hotkey_panic_str}]")
+
+    def _cmd_move_action(self, delta: int):
+        if self.manager.state != MacroManager.STATE_IDLE:
+            return
+        active = self.manager.get_active_profile()
+        if not active:
+            return
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo("THÔNG BÁO", "Hãy chọn một bước trong bảng để đổi thứ tự!")
+            return
+        idx = int(selected[0])
+        pair = self._click_pair_indices(active.actions, idx)
+        if not pair:
+            return
+        first, last = pair[0], pair[-1]
+        if delta < 0:
+            if first == 0:
+                return
+            prev_pair = self._click_pair_indices(active.actions, first - 1)
+            target = prev_pair[0]
+            block = active.actions[first:last + 1]
+            del active.actions[first:last + 1]
+            active.actions[target:target] = block
+            new_sel = target
+        else:
+            if last >= len(active.actions) - 1:
+                return
+            next_pair = self._click_pair_indices(active.actions, last + 1)
+            next_len = len(next_pair)
+            block = active.actions[first:last + 1]
+            del active.actions[first:last + 1]
+            insert_at = first + next_len
+            active.actions[insert_at:insert_at] = block
+            new_sel = insert_at
+        self.manager.save_library()
+        self._preview_start = (new_sel // 12) * 12
+        self._refresh_action_tree()
+        if str(new_sel) in self.tree.get_children():
+            self.tree.selection_set(str(new_sel))
+            self._update_detail_hint()
+
+    def _cmd_edit_selected_step(self):
+        if self.manager.state != MacroManager.STATE_IDLE:
+            return
+        active = self.manager.get_active_profile()
+        selected = self.tree.selection()
+        if not active or not selected:
+            messagebox.showinfo('Sửa bước', 'Chọn một bước trong bảng trước.', parent=self.root)
+            return
+        idx = int(selected[0])
+        if 0 <= idx < len(active.actions):
+            if active.actions[idx].action_type in ('wait_window', 'wait_image', 'list_next'):
+                self._cmd_add_condition(active.actions[idx].action_type, active.actions[idx])
+            else:
+                self._cmd_edit_delay()
 
     def _cmd_delete_selected_action(self):
         if self.manager.state != MacroManager.STATE_IDLE:
@@ -1879,8 +2225,9 @@ class HocVetApp:
             messagebox.showinfo("THÔNG BÁO", "Hãy chọn một dòng trong bảng để xóa!")
             return
         idx = int(selected[0])
-        if 0 <= idx < len(active.actions):
-            del active.actions[idx]
+        pair = self._click_pair_indices(active.actions, idx)
+        if pair:
+            del active.actions[pair[0]:pair[-1] + 1]
             self.manager.save_library()
             self._refresh_action_tree()
             self._refresh_profile_deck()
@@ -2033,68 +2380,285 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
             return
         selected = self.tree.selection()
         index = int(selected[0]) if selected else len(active.actions)
-        win = self._new_dialog(
-            'Chờ cửa sổ phía trước' if kind == 'wait_window' else 'Chờ ảnh / nút xuất hiện',
-            'Chèn trước bước đã chọn. Hết thời hạn sẽ dừng kịch bản.', size=(720, 450))
+        selected_click_pair = (
+            self._click_pair_indices(active.actions, index)
+            if (not existing and selected and 0 <= index < len(active.actions)
+                and active.actions[index].action_type == 'mouse_click')
+            else ()
+        )
+        titles = {
+            'wait_window': ('Chờ cửa sổ phía trước', 'Chèn trước bước đã chọn. Chọn cách xử lý khi hết thời hạn.'),
+            'wait_image': ('Chờ ảnh / nút xuất hiện', 'Kiểm tra nút trên màn hình trước khi bấm (tránh bấm nhầm Hủy thanh toán).'),
+            'list_next': ('Danh sách tự chạy (tự chọn từng dòng & tự cuộn)',
+                          'Tự bấm dòng 1 → dòng 2 → dòng 3… Không có thanh cuộn tự dừng ở dòng cuối; có thanh cuộn tự kéo xuống.'),
+        }
+        dlg_size = (740, 620) if kind == 'list_next' else (720, 560) if kind == 'wait_image' else (700, 460)
+        win = self._new_dialog(*titles[kind], size=dlg_size)
         box = win.body
         title = tk.StringVar(value=existing.window_title if existing else '')
-        timeout = tk.StringVar(value=str(existing.timeout if existing else 30))
+        timeout = tk.StringVar(value=str(existing.timeout if existing else (0.5 if kind == 'wait_image' else 30)))
         tolerance = tk.StringVar(value=str(round(existing.tolerance * 100, 2) if existing else 2))
+        timeout_modes = [
+            ('stop_error', 'Dừng và báo lỗi (mặc định)'),
+            ('stop_ok', 'Dừng gọn (báo hoàn tất)'),
+            ('skip_loop', 'Bỏ qua vòng này, sang vòng kế tiếp'),
+        ]
+        timeout_labels = [label for _, label in timeout_modes]
+        current_mode = existing.on_timeout if existing and existing.on_timeout else 'stop_error'
+        on_timeout_var = tk.StringVar(value=dict(timeout_modes).get(current_mode, timeout_labels[0]))
         reference = [existing.image, existing.x, existing.y] if existing else [None, None, None]
+        list_region = [existing.x, existing.y, existing.width, existing.height] if existing and kind == 'list_next' else [None, None, None, None]
+        row_height_var = tk.StringVar(value=str(existing.row_height) if existing and existing.row_height else '28')
+        scroll_notches_var = tk.StringVar(value=str(abs(existing.scroll_steps)) if existing and existing.scroll_steps else '1')
+        replace_click_var = tk.BooleanVar(value=True)
+        auto_loop_zero_var = tk.BooleanVar(value=(not existing and active.loop_count == 1))
+        preview_state = {'image': None, 'photo': None, 'clashes': []}
+
+        def start_region_capture(on_picked):
+            win.grab_release()
+            win.withdraw()
+            self.root.withdraw()
+            def complete(result):
+                self.root.deiconify()
+                win.deiconify()
+                win.grab_set()
+                if result:
+                    on_picked(result)
+            def begin():
+                try:
+                    from screen_capture import capture_region
+                    capture_region(self.root, complete)
+                except Exception as error:
+                    complete(None)
+                    messagebox.showerror('Không thể chụp', str(error), parent=win)
+            self.root.after(3000, begin)
+
+        capture = None
         if kind == 'wait_window':
             ttk.Label(box, text='Một phần tên cửa sổ:').pack(anchor='w', pady=(10, 0))
             ttk.Entry(box, textvariable=title, width=55).pack(fill=tk.X)
-        else:
-            ttk.Label(box, text='Ảnh phải ở cùng vị trí và DPI khi chạy. Chọn vùng nhỏ, tránh đồng hồ / con trỏ.').pack(anchor='w', pady=8)
-            summary = ttk.Label(box, text='Đã có ảnh mẫu' if reference[0] else 'Chưa chọn ảnh mẫu')
+        elif kind == 'wait_image':
+            ttk.Label(box, text='Kéo chọn riêng nút cần kiểm tra (vd. nút Thanh toán lúc chưa thanh toán, đưa chuột ra ngoài nút để không dính màu hover).',
+                      wraplength=660, justify='left').pack(anchor='w', pady=(4, 6))
+            summary = ttk.Label(box, text=f'Đã có ảnh mẫu tại ({reference[1]}, {reference[2]})' if reference[0] else 'Chưa chọn ảnh mẫu')
             summary.pack(anchor='w')
+            preview_canvas = tk.Canvas(box, height=96, bg='#efe9dc', highlightbackground=VINTAGE_CARD_BORDER, highlightthickness=1)
+            preview_canvas.pack(fill=tk.X, pady=(6, 6))
+
+            def draw_image_preview():
+                preview_canvas.delete('all')
+                if not reference[0]:
+                    preview_canvas.create_text(20, 48, anchor='w', fill=VINTAGE_TEXT_MUTED, text='Ảnh nút đã chụp sẽ hiện ở đây để bạn kiểm tra trực quan.')
+                    return
+                try:
+                    from PIL import Image, ImageTk
+                    from conditions import decode_reference
+                    img = decode_reference(reference[0])
+                    max_w, max_h = 640, 84
+                    scale = min(1.0, max_w / max(1, img.width), max_h / max(1, img.height))
+                    shown = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.Resampling.LANCZOS) if scale < 1 else img
+                    photo = ImageTk.PhotoImage(shown)
+                    preview_state['photo'] = photo
+                    preview_canvas.create_image(12, 48, anchor='w', image=photo)
+                    preview_canvas.create_text(shown.width + 26, 48, anchor='w', fill=VINTAGE_TEXT_BODY,
+                                               text=f'Kích thước: {img.width}×{img.height} px · Vị trí ({reference[1]}, {reference[2]})')
+                except Exception:
+                    pass
+
+            draw_image_preview()
+
             def capture():
-                win.grab_release()
-                win.withdraw()
-                self.root.withdraw()
-                def complete(result):
-                    self.root.deiconify()
-                    win.deiconify()
-                    win.grab_set()
-                    if result:
-                        reference[:] = [result[2], result[0], result[1]]
-                        summary.configure(text=f'Đã chụp ảnh tại ({result[0]}, {result[1]})')
-                def start_capture():
-                    try:
-                        from screen_capture import capture_region
-                        capture_region(self.root, complete)
-                    except Exception as error:
-                        complete(None)
-                        messagebox.showerror('Không thể chụp', str(error), parent=win)
-                self.root.after(3000, start_capture)
-            ttk.Button(box, text='Chụp vùng ảnh / nút sau 3 giây', style='Info.TButton', command=capture).pack(anchor='w', pady=8)
+                def picked(result):
+                    reference[:] = [result[2], result[0], result[1]]
+                    summary.configure(text=f'Đã chụp ảnh tại ({result[0]}, {result[1]})')
+                    draw_image_preview()
+                start_region_capture(picked)
+            ttk.Button(box, text='Chụp vùng ảnh / nút sau 3 giây', style='Info.TButton', command=capture).pack(anchor='w', pady=(2, 6))
             ttk.Label(box, text='Sai số pixel cho phép (0–20%):').pack(anchor='w')
             ttk.Entry(box, textvariable=tolerance).pack(fill=tk.X)
-        ttk.Label(box, text='Thời hạn chờ (giây, tối đa 3600):').pack(anchor='w', pady=(10, 0))
-        ttk.Entry(box, textvariable=timeout).pack(fill=tk.X)
+        else:
+            ttk.Label(
+                box,
+                text='Bước 1: Chụp vùng danh sách từ mép trên dòng bệnh nhân #1 xuống đáy khung (không gồm tiêu đề cột và thanh cuộn ngang).\n'
+                     'Bước 2: Nhìn khung xem trước bên dưới xem vạch xanh + chấm đỏ có khớp từng người chưa; chỉnh −/+ nếu cần rồi Lưu.',
+                wraplength=680, justify='left',
+            ).pack(anchor='w', pady=(2, 6))
+            btn_row = ttk.Frame(box)
+            btn_row.pack(anchor='w', pady=(0, 6))
+            summary = ttk.Label(box, text=(f'Vùng ({list_region[0]}, {list_region[1]}) · {list_region[2]}×{list_region[3]} px'
+                                           if list_region[0] is not None else 'Chưa chọn vùng danh sách'))
+            preview_canvas = tk.Canvas(box, height=215, bg='#efe9dc', highlightbackground=VINTAGE_CARD_BORDER, highlightthickness=1)
+
+            def draw_list_preview(*_):
+                preview_canvas.delete('all')
+                img = preview_state['image']
+                if img is None:
+                    preview_canvas.create_text(20, 108, anchor='w', fill=VINTAGE_TEXT_MUTED,
+                                               text='Sau khi chụp vùng danh sách, ảnh thật và vạch đánh số dòng 1, 2, 3… sẽ hiện ngay tại đây.')
+                    return
+                try:
+                    from PIL import Image, ImageTk
+                    cw = max(560, preview_canvas.winfo_width() or 660)
+                    ch = 205
+                    scale = min((cw - 24) / max(1, img.width), ch / max(1, img.height), 1.0)
+                    dw, dh = max(1, round(img.width * scale)), max(1, round(img.height * scale))
+                    shown = img.resize((dw, dh), Image.Resampling.LANCZOS) if scale < 1 else img
+                    photo = ImageTk.PhotoImage(shown)
+                    preview_state['photo'] = photo
+                    ox, oy = 12, max(5, (215 - dh) // 2)
+                    preview_canvas.create_image(ox, oy, anchor='nw', image=photo)
+                    preview_canvas.create_rectangle(ox, oy, ox + dw, oy + dh, outline='#1e5fa8', width=2)
+                    try:
+                        rh = float(row_height_var.get().strip())
+                    except ValueError:
+                        rh = 0
+                    if 8 <= rh <= 500:
+                        y_pos = 0.0
+                        row_num = 1
+                        while y_pos + rh * 0.4 <= img.height and row_num <= 40:
+                            sy = oy + round(y_pos * scale)
+                            cy = oy + round((y_pos + rh * 0.5) * scale)
+                            if row_num > 1:
+                                preview_canvas.create_line(ox, sy, ox + dw, sy, fill='#2b76d2', dash=(3, 2))
+                            preview_canvas.create_oval(ox + dw // 2 - 3, cy - 3, ox + dw // 2 + 3, cy + 3, fill='#c8372d', outline='#fff')
+                            preview_canvas.create_text(ox + dw + 10, cy, anchor='w', fill='#14457a', font=('Segoe UI', 8, 'bold'), text=f'Dòng {row_num}')
+                            y_pos += rh
+                            row_num += 1
+                        summary.configure(text=f'Khung {img.width}×{img.height} px · Khớp {row_num - 1} dòng hiển thị ({rh:g} px/dòng) · Tự cuộn khi dài hơn khung')
+                except Exception:
+                    pass
+
+            def nudge_row_height(step):
+                try:
+                    val = round(max(8.0, min(500.0, float(row_height_var.get().strip()) + step)), 2)
+                except ValueError:
+                    val = 28.0
+                row_height_var.set(f'{val:g}')
+                draw_list_preview()
+
+            def capture():
+                def picked(result):
+                    from conditions import decode_reference, detect_row_height
+                    img = decode_reference(result[2])
+                    list_region[:] = [result[0], result[1], img.width, img.height]
+                    preview_state['image'] = img
+                    preview_state['clashes'] = self._clicks_inside_region(active.actions, *list_region)
+                    if replace_chk is not None:
+                        if preview_state['clashes']:
+                            steps_txt = ', '.join(f'#{p[0]+1:02d}' for p in preview_state['clashes'])
+                            replace_chk.configure(text=f'Tự động thay thế cú bấm cũ nằm trong khung danh sách (bước {steps_txt}) để không bấm quay lại dòng 1')
+                        elif selected_click_pair:
+                            replace_chk.configure(text=f'Thay thế cú bấm cố định đang chọn (bước #{selected_click_pair[0]+1:02d})')
+                    detected = detect_row_height(img)
+                    if detected:
+                        row_height_var.set(f'{detected:g}')
+                    draw_list_preview()
+                start_region_capture(picked)
+
+            def measure_row():
+                def picked(result):
+                    from conditions import decode_reference
+                    img = decode_reference(result[2])
+                    row_height_var.set(str(img.height))
+                    draw_list_preview()
+                start_region_capture(picked)
+
+            ttk.Button(btn_row, text='Chụp vùng danh sách sau 3 giây', style='Info.TButton', command=capture).pack(side=tk.LEFT, padx=(0, 8))
+            ttk.Button(btn_row, text='Đo riêng 1 dòng (3s)', command=measure_row).pack(side=tk.LEFT)
+            summary.pack(anchor='w')
+            preview_canvas.pack(fill=tk.X, pady=(6, 6))
+            row_height_var.trace_add('write', draw_list_preview)
+            if existing and list_region[0] is not None:
+                try:
+                    from PIL import ImageGrab
+                    preview_state['image'] = ImageGrab.grab(
+                        bbox=(list_region[0], list_region[1], list_region[0] + list_region[2], list_region[1] + list_region[3]),
+                        all_screens=True,
+                    )
+                except Exception:
+                    pass
+            draw_list_preview()
+
+            tune = ttk.Frame(box)
+            tune.pack(fill=tk.X, pady=(2, 4))
+            ttk.Label(tune, text='Chiều cao 1 dòng (px):').pack(side=tk.LEFT)
+            ttk.Button(tune, text='−', width=3, command=lambda: nudge_row_height(-0.5)).pack(side=tk.LEFT, padx=(6, 2))
+            ttk.Entry(tune, textvariable=row_height_var, width=8).pack(side=tk.LEFT)
+            ttk.Button(tune, text='+', width=3, command=lambda: nudge_row_height(0.5)).pack(side=tk.LEFT, padx=(2, 16))
+            ttk.Label(tune, text='Cuộn mỗi lần:').pack(side=tk.LEFT)
+            ttk.Entry(tune, textvariable=scroll_notches_var, width=4).pack(side=tk.LEFT, padx=(6, 4))
+            ttk.Label(tune, text='nấc (mặc định 1)').pack(side=tk.LEFT)
+
+            replace_chk = None
+            if not existing:
+                replace_text = (f'Thay thế cú bấm cố định đang chọn (bước #{selected_click_pair[0]+1:02d})'
+                                if selected_click_pair else
+                                'Tự động xóa cú bấm cố định nằm trong khung danh sách vừa chụp (tránh bấm quay lại dòng 1)')
+                replace_chk = ttk.Checkbutton(box, variable=replace_click_var, text=replace_text)
+                replace_chk.pack(anchor='w', pady=(4, 0))
+            if not existing and active.loop_count == 1:
+                ttk.Checkbutton(
+                    box, variable=auto_loop_zero_var,
+                    text='Tự đặt Lặp lại = 0 (tự chạy từ dòng 1 đến hết danh sách rồi dừng gọn)',
+                ).pack(anchor='w', pady=(4, 0))
+
+        if kind != 'list_next':
+            ttk.Label(box, text='Thời hạn chờ (giây, tối đa 3600):').pack(anchor='w', pady=(8, 0))
+            ttk.Entry(box, textvariable=timeout).pack(fill=tk.X)
+            ttk.Label(box, text='Khi hết thời hạn / không khớp:').pack(anchor='w', pady=(8, 0))
+            ttk.Combobox(box, textvariable=on_timeout_var, values=timeout_labels, state='readonly').pack(fill=tk.X)
+
         def save():
             try:
                 if self.manager.state != MacroManager.STATE_IDLE:
                     raise ValueError('Hãy dừng ghi / chạy trước khi sửa kịch bản.')
-                action = MacroAction(kind, delay=existing.delay if existing else 0,
-                    window_title=title.get().strip() if kind == 'wait_window' else None,
-                    image=reference[0], x=reference[1], y=reference[2],
-                    timeout=float(timeout.get()), tolerance=float(tolerance.get())/100)
+                if kind == 'list_next':
+                    notches = int(scroll_notches_var.get().strip())
+                    if not 1 <= notches <= 20:
+                        raise ValueError('Số nấc cuộn phải từ 1 đến 20.')
+                    action = MacroAction(
+                        'list_next', delay=existing.delay if existing else 0,
+                        x=list_region[0], y=list_region[1],
+                        width=list_region[2], height=list_region[3],
+                        row_height=float(row_height_var.get().strip()),
+                        scroll_steps=-notches,
+                    )
+                else:
+                    label_to_code = {label: code for code, label in timeout_modes}
+                    mode_code = label_to_code.get(on_timeout_var.get(), 'stop_error')
+                    action = MacroAction(kind, delay=existing.delay if existing else 0,
+                        window_title=title.get().strip() if kind == 'wait_window' else None,
+                        image=reference[0], x=reference[1], y=reference[2],
+                        timeout=float(timeout.get()), tolerance=float(tolerance.get())/100,
+                        on_timeout=None if mode_code == 'stop_error' else mode_code)
                 MacroStorage.validate_profile(ScriptProfile(actions=[action]))
                 if existing:
                     active.actions[index] = action
+                elif kind == 'list_next' and replace_click_var.get():
+                    clashes = self._clicks_inside_region(active.actions, action.x, action.y, action.width, action.height)
+                    to_remove = sorted({i for pair in clashes for i in pair} | set(selected_click_pair))
+                    if to_remove:
+                        insert_at = to_remove[0]
+                        for i in reversed(to_remove):
+                            del active.actions[i]
+                        active.actions.insert(insert_at, action)
+                    else:
+                        active.actions.insert(index, action)
                 else:
                     active.actions.insert(index, action)
+                if kind == 'list_next' and not existing and auto_loop_zero_var.get():
+                    active.loop_count = 0
+                    self.loop_count_var.set('0')
                 self.manager.save_library()
                 self._refresh_action_tree()
                 self._refresh_profile_deck()
                 win.destroy()
             except Exception as error:
                 messagebox.showerror('Không thể lưu điều kiện', str(error), parent=win)
-        ttk.Button(win.footer, text='Lưu điều kiện', style='Primary.TButton', command=save).pack(side=tk.RIGHT, pady=(14, 0))
-        ttk.Button(win.footer, text='Hủy', command=win.destroy).pack(side=tk.RIGHT, padx=8, pady=(14, 0))
+        ttk.Button(win.footer, text='Lưu điều kiện', style='Primary.TButton', command=save).pack(side=tk.RIGHT, pady=(10, 0))
+        ttk.Button(win.footer, text='Hủy', command=win.destroy).pack(side=tk.RIGHT, padx=8, pady=(10, 0))
         commands = {'dialog_save': save, 'dialog_cancel': win.destroy}
-        if kind == 'wait_image':
+        if capture is not None:
             commands['capture'] = capture
         self._register_shortcut_dialog(win, commands)
 
@@ -2103,10 +2667,10 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
         active = self.manager.get_active_profile()
         if selected and active:
             action = active.actions[int(selected[0])]
-            if action.action_type in ('wait_window', 'wait_image'):
+            if action.action_type in ('wait_window', 'wait_image', 'list_next'):
                 self._cmd_add_condition(action.action_type, action)
                 return
-        messagebox.showinfo('Sửa điều kiện', 'Chọn một bước chờ trong bảng trước.', parent=self.root)
+        messagebox.showinfo('Sửa điều kiện', 'Chọn một bước chờ hoặc danh sách cuộn trong bảng trước.', parent=self.root)
 
 
 def run_app():

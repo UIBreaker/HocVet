@@ -1,3 +1,20 @@
+# Học Vẹt v0.26.0
+
+- **Danh sách tự chạy & cuộn thông minh (`list_next`)**: Quét tự động từng dòng trong danh sách dài (HIS / bảng cuộn), tự nhận diện chiều cao dòng thập phân (`detect_row_height`), đo chính xác số pixel cuộn thực tế (`measure_vertical_scroll`), tự phát hiện dòng trống / chạm đáy để dừng sạch, tự thay thế cú bấm chuột cũ nằm trong khung danh sách và tự đặt chế độ lặp liên tục (`loop_count = 0`).
+- **Tùy chọn khi hết hạn chờ (`on_timeout`)**: Hỗ trợ `skip_loop` (bỏ qua ca hiện tại sang dòng kế tiếp — ví dụ bỏ qua ca đã thanh toán) và `stop_ok` (kết thúc gọn gàng không báo lỗi).
+- **Âm thanh phím cơ & tiếng vẹt (`sound_fx`)**: Tổng hợp âm thanh switch phím cơ (`key_down`, `key_up`, `tick` khi kéo thanh tốc độ) và tiếng vẹt / âm báo (`start_record`, `stop_record`, `start_play`, `stop_play`, `emergency_stop`) ngay trong RAM không cần file WAV ngoài; hỗ trợ bật/tắt âm thanh trong Cài đặt (`sounds_enabled`) và lưu bền vững.
+- **Giao diện Modern Keycap Desk & chỉnh sửa bước mượt hơn**: Bảng màu mới lấy cảm hứng từ bàn phím cơ IBM Model M kết hợp sắc màu chú vẹt, thanh gạt tốc độ kiểu phần cứng có khấc, hỗ trợ đổi thứ tự bước và xóa trọn cặp bấm chuột press+release an toàn.
+
+## Nâng cấp và tải về
+
+Đóng phiên bản đang chạy rồi thay EXE hoặc giải nén ZIP mới. Dữ liệu và cài đặt được giữ tại `%LOCALAPPDATA%\HocVet`; không xóa thư mục này.
+
+- `HocVet.exe`: chạy trực tiếp trên Windows, không cần Python.
+- `HocVet-v0.26.0-Windows.zip`: ứng dụng, README, ảnh hướng dẫn và giấy phép.
+- `SHA256SUMS.txt`: mã kiểm tra EXE và ZIP.
+
+---
+
 # Học Vẹt v0.25.5
 
 - **Dừng khẩn cấp bằng phím `Esc` mọi lúc**: Phím dừng khẩn cấp (`ESC` mặc định) luôn hoạt động ở cả chế độ chỉ dùng chuột lẫn chế độ phím tắt; dừng luồng phát tức thì (<1 ms), hủy đếm ngược / dừng học an toàn mà không ghi `Esc` vào kịch bản, và tự im lặng khi ứng dụng đang rảnh để không làm phiền phần mềm khác.

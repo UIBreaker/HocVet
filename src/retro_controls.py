@@ -1,6 +1,14 @@
-"""Thanh trượt đỏ dạng rãnh nổi theo bảng điều khiển mẫu."""
+"""Thanh gạt tốc độ kiểu phần cứng bàn phím cơ với khấc & âm tick."""
 import tkinter as tk
-from ui_theme import VINTAGE_CARD_BG, VINTAGE_TEXT_MUTED, BTN_RED_TOP, BTN_RED_BOT
+from ui_theme import VINTAGE_CARD_BG, VINTAGE_TEXT_MUTED, BTN_YELLOW_TOP, BTN_YELLOW_BOT
+
+
+def _play_tick():
+    try:
+        import sound_fx
+        sound_fx.play('tick')
+    except Exception:
+        pass
 
 
 class RetroSlider(tk.Canvas):
@@ -69,7 +77,10 @@ class RetroSlider(tk.Canvas):
             self._draw()
 
     def _step(self, offset):
-        self.index = max(0, min(len(self.values)-1, self.index+offset))
+        new_idx = max(0, min(len(self.values)-1, self.index+offset))
+        if new_idx != self.index:
+            _play_tick()
+        self.index = new_idx
         target_pos = float(self.index)
         if self.animations_enabled:
             self._animate_to(target_pos)
@@ -84,7 +95,10 @@ class RetroSlider(tk.Canvas):
         self._cancel_anim()
         self.focus_set()
         position = (event.x-24) / max(1, self.winfo_width()-48)
-        self.index = max(0, min(len(self.values)-1, round(position*(len(self.values)-1))))
+        new_idx = max(0, min(len(self.values)-1, round(position*(len(self.values)-1))))
+        if new_idx != self.index:
+            _play_tick()
+        self.index = new_idx
         self.position = float(self.index)
         self._draw()
         if self.on_preview:
@@ -94,26 +108,26 @@ class RetroSlider(tk.Canvas):
         self.delete('all')
         right = max(50, self.winfo_width() - 24)
         x = 24 + (right - 24) * self.position / max(1, len(self.values) - 1)
-        # Rãnh trượt nền + thanh tiến độ màu đỏ theo mức tốc độ hiện tại
-        self.create_line(24, 20, right, 20, width=10, fill='#d3cbbd', capstyle='round')
-        self.create_line(24, 19, right, 19, width=6, fill='#f2ede3', capstyle='round')
+        # Rãnh phần cứng thụt sâu + thanh mức cam trán vẹt
+        self.create_line(24, 20, right, 20, width=10, fill='#cfc7b6', capstyle='round')
+        self.create_line(24, 20, right, 20, width=6, fill='#e6dfd1', capstyle='round')
         if x > 25:
-            self.create_line(24, 19, x, 19, width=6, fill=BTN_RED_TOP, capstyle='round')
+            self.create_line(24, 20, x, 20, width=6, fill=BTN_YELLOW_TOP, capstyle='round')
         for index, value in enumerate(self.values):
             tick_x = 24 + (right - 24) * index / max(1, len(self.values) - 1)
             selected = round(self.position) == index
             passed = index < self.position
             self.create_line(tick_x, 30, tick_x, 35,
                              width=2 if selected else 1,
-                             fill=BTN_RED_BOT if selected else ('#b86f66' if passed else VINTAGE_TEXT_MUTED))
+                             fill=BTN_YELLOW_BOT if selected else ('#e6a678' if passed else '#bdb4a2'))
             self.create_text(tick_x, 46, text=f'{value:g}×', tags=('speed_tick_label',),
-                             fill=BTN_RED_BOT if selected else '#585249',
+                             fill=BTN_YELLOW_BOT if selected else '#5e5143',
                              font=('Segoe UI', 9, 'bold' if selected else 'normal'))
-        # Núm trượt cơ học 3 lớp sắc nét
-        self.create_oval(x - 10, 11, x + 10, 31, fill='#cfc7b8', outline='')
-        self.create_oval(x - 9, 9, x + 9, 27, fill=BTN_RED_BOT, outline='#8f231a', width=1, tags=('speed_thumb',))
-        self.create_oval(x - 7, 10, x + 7, 24, fill=BTN_RED_TOP, outline='')
-        self.create_oval(x - 2, 14, x + 2, 18, fill='#fde2df', outline='')
+        # Núm gạt cơ học 3 lớp màu cam trán chú vẹt
+        self.create_oval(x - 11, 11, x + 11, 31, fill='#bfb6a4', outline='')
+        self.create_oval(x - 9, 9, x + 9, 27, fill=BTN_YELLOW_BOT, outline='#963f0c', width=1, tags=('speed_thumb',))
+        self.create_oval(x - 7, 10, x + 7, 24, fill=BTN_YELLOW_TOP, outline='')
+        self.create_oval(x - 2, 14, x + 2, 18, fill='#fde2cf', outline='')
         if self.focus_get() is self:
             self.create_rectangle(2, 2, max(10, self.winfo_width() - 2), int(self.cget('height')) - 3,
                                   outline=VINTAGE_TEXT_MUTED, dash=(2, 2))

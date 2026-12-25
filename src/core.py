@@ -55,26 +55,15 @@ def enable_dpi_awareness():
 
 
 # ==========================================
-# 2. AUDIO FEEDBACK (WINDOWS NATIVE)
+# 2. AUDIO FEEDBACK (MECHANICAL KEYCAP + PARROT CHIRP)
 # ==========================================
 def play_sound(sound_type: str):
-    """Phát âm thanh thông báo không chặn luồng (non-blocking)."""
-    def _beep():
-        try:
-            if sound_type == "start_record":
-                winsound.Beep(1000, 150)
-            elif sound_type == "stop_record":
-                winsound.Beep(700, 150)
-            elif sound_type == "start_play":
-                winsound.Beep(1200, 100)
-                winsound.Beep(1500, 100)
-            elif sound_type == "stop_play":
-                winsound.Beep(1200, 200)
-            elif sound_type == "emergency_stop":
-                winsound.Beep(500, 300)
-        except Exception:
-            pass
-    threading.Thread(target=_beep, daemon=True).start()
+    """Phát âm thanh phím cơ / tiếng vẹt không chặn luồng (non-blocking)."""
+    try:
+        import sound_fx
+        sound_fx.play(sound_type)
+    except Exception:
+        pass
 
 
 # ==========================================
@@ -131,6 +120,11 @@ class MacroAction:
     data_field: Optional[str] = None
     data_label: Optional[str] = None
     data_row: Optional[int] = None
+    width: Optional[int] = None
+    height: Optional[int] = None
+    row_height: Optional[float] = None
+    scroll_steps: Optional[int] = None
+    on_timeout: Optional[str] = None  # None/'stop_error', 'stop_ok', 'skip_loop'
 
     def to_dict(self) -> Dict[str, Any]:
         # Các trường là giá trị vô hướng; tránh deepcopy từng bước khi lưu kịch bản dài.
@@ -138,6 +132,7 @@ class MacroAction:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "MacroAction":
+        row_h = data.get('row_height')
         return cls(
             action_type=data.get("action_type", ""),
             delay=float(data.get("delay", 0.0)),
@@ -155,6 +150,11 @@ class MacroAction:
             data_field=data.get('data_field'),
             data_label=data.get('data_label'),
             data_row=data.get('data_row'),
+            width=data.get('width'),
+            height=data.get('height'),
+            row_height=float(row_h) if row_h is not None else None,
+            scroll_steps=data.get('scroll_steps'),
+            on_timeout=data.get('on_timeout'),
         )
 
 
@@ -426,6 +426,14 @@ class MacroRecorder:
 # ==========================================
 # 6. PLAYER: BỘ THỰC HIỆN THAO TÁC (REPLAY)
 # ==========================================
+class _StopPlaybackClean(Exception):
+    """Dừng vòng lặp sạch sẽ khi danh sách động đã hết hoặc điều kiện dừng gọn kích hoạt."""
+
+
+class _SkipCurrentLoop(Exception):
+    """Bỏ qua phần còn lại của vòng lặp hiện tại để chuyển sang vòng kế tiếp."""
+
+
 class MacroPlayer:
     def __init__(self):
         self.mouse_controller = mouse.Controller()
@@ -447,6 +455,7 @@ class MacroPlayer:
         self.current_loop = 1
         self.data_start_row = None
         self._held_buttons = set()
+        self._list_state: Dict[int, float] = {}
 
     def is_running(self) -> bool:
         return self.is_playing
@@ -514,29 +523,35 @@ class MacroPlayer:
         speed = max(1.0, min(10.0, speed))
         current_loop = 1
         aborted = False
+        self._list_state = {}
 
         play_sound("start_play")
 
         try:
             while not self._abort_event.is_set():
                 self.current_loop = current_loop
-                for idx, action in enumerate(actions, start=1):
-                    if self._abort_event.is_set():
-                        aborted = True
-                        break
-
-                    actual_delay = action.delay / speed
-                    if actual_delay > 0:
-                        if self._abort_event.wait(actual_delay):
+                try:
+                    for idx, action in enumerate(actions, start=1):
+                        if self._abort_event.is_set():
                             aborted = True
                             break
 
-                    if self.on_step:
-                        self.on_step(idx, total_steps, current_loop, loop_count)
-                    self._execute_action(action)
-                    if self._abort_event.is_set():
-                        aborted = True
-                        break
+                        actual_delay = action.delay / speed
+                        if actual_delay > 0:
+                            if self._abort_event.wait(actual_delay):
+                                aborted = True
+                                break
+
+                        if self.on_step:
+                            self.on_step(idx, total_steps, current_loop, loop_count)
+                        self._execute_action(action, action_index=idx)
+                        if self._abort_event.is_set():
+                            aborted = True
+                            break
+                except _SkipCurrentLoop:
+                    pass
+                except _StopPlaybackClean:
+                    break
 
                 if aborted:
                     break
@@ -569,7 +584,87 @@ class MacroPlayer:
             if self.on_finished:
                 self.on_finished(not aborted, aborted)
 
-    def _execute_action(self, action: MacroAction):
+    def _execute_list_next(self, action: MacroAction, action_index: int):
+        from PIL import ImageGrab
+        from conditions import image_matches, is_row_blank, measure_vertical_scroll
+
+        x, y, width, height = action.x, action.y, action.width, action.height
+        row_h = float(action.row_height)
+        scroll_dy = int(action.scroll_steps if action.scroll_steps is not None else -1)
+        bbox = (x, y, x + width, y + height)
+        click_x = x + max(min(width // 2, width - 28), min(16, width // 2))
+
+        def check_point(px, py):
+            if self.protect_mouse and self.protect_mouse(px, py):
+                raise RuntimeError('Tọa độ danh sách chạm bảng Học Vẹt. Đã dừng trước thao tác; kéo bảng sang vị trí khác rồi chạy lại.')
+
+        def grab():
+            return ImageGrab.grab(bbox=bbox, all_screens=True)
+
+        def scroll_and_settle():
+            mid_y = y + height // 2
+            check_point(click_x, mid_y)
+            self.mouse_controller.position = (click_x, mid_y)
+            before = grab()
+            self.mouse_controller.scroll(0, scroll_dy)
+            if self._abort_event.wait(0.12):
+                return before, before
+            # Đợi hiệu ứng cuộn mượt dừng hẳn (2 khung liên tiếp khớp nhau, tối đa ~0.5s).
+            prev = grab()
+            for _ in range(7):
+                if self._abort_event.wait(0.06):
+                    return before, prev
+                curr = grab()
+                if image_matches(prev, curr, 0.002):
+                    return before, curr
+                prev = curr
+            return before, prev
+
+        last_y = self._list_state.get(action_index)
+        if last_y is None:
+            next_y = row_h * 0.5
+            frame = grab()
+        else:
+            next_y = last_y + row_h
+            frame = None
+            if next_y + row_h * 0.4 > height:
+                # Chạm mép dưới khung nhìn: cuộn xuống và đo chính xác số pixel đã trượt.
+                for _ in range(4):
+                    before, after = scroll_and_settle()
+                    if self._abort_event.is_set():
+                        return
+                    shift = measure_vertical_scroll(before, after)
+                    if shift == 0:
+                        # Đã chạm đáy thanh cuộn: vẫn bấm nếu tâm dòng cuối còn nằm trong khung.
+                        frame = after
+                        break
+                    if shift < 0:
+                        raise RuntimeError('Danh sách cuộn quá nhanh vượt khung nhìn; hãy giảm số nấc cuộn hoặc kéo vùng danh sách cao hơn.')
+                    last_y -= shift
+                    next_y = last_y + row_h
+                    frame = after
+                    if next_y + row_h * 0.4 <= height:
+                        break
+                if next_y > height - 4:
+                    raise _StopPlaybackClean()
+                if next_y < 0:
+                    raise RuntimeError('Không khớp được vị trí dòng sau khi cuộn; hãy giảm số nấc cuộn.')
+            if frame is None:
+                frame = grab()
+
+        if next_y > height - 4 or is_row_blank(frame, next_y - row_h * 0.5, min(height, next_y + row_h * 0.5)):
+            raise _StopPlaybackClean()
+
+        click_y = y + round(next_y)
+        check_point(click_x, click_y)
+        self.mouse_controller.position = (click_x, click_y)
+        self.mouse_controller.press(mouse.Button.left)
+        self._held_buttons.add(mouse.Button.left)
+        self.mouse_controller.release(mouse.Button.left)
+        self._held_buttons.discard(mouse.Button.left)
+        self._list_state[action_index] = next_y
+
+    def _execute_action(self, action: MacroAction, action_index: int = 0):
         act_type = action.action_type
         if act_type.startswith('mouse_') and self.protect_mouse:
             point = (action.x, action.y) if action.x is not None and action.y is not None else self.mouse_controller.position
@@ -578,7 +673,9 @@ class MacroPlayer:
         if act_type in ('key_press', 'key_release','paste_date') and self.protect_keyboard and self.protect_keyboard():
             raise RuntimeError('Học Vẹt đang nhận bàn phím. Đã dừng để bảo vệ bảng điều khiển; chọn lại cửa sổ công việc rồi chạy.')
 
-        if act_type in ('copy_field','paste_date'):
+        if act_type == 'list_next':
+            self._execute_list_next(action, action_index)
+        elif act_type in ('copy_field','paste_date'):
             if not self.field_reader: raise RuntimeError('Chưa có bảng dữ liệu cho kịch bản HIS.')
             value=self.field_reader(action.data_field,action.data_row+self.current_loop-1)
             if act_type=='paste_date':
@@ -605,6 +702,10 @@ class MacroPlayer:
                     return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
+                    if action.on_timeout == 'stop_ok':
+                        raise _StopPlaybackClean()
+                    if action.on_timeout == 'skip_loop':
+                        raise _SkipCurrentLoop()
                     raise TimeoutError(f'Hết {action.timeout:g}s chờ {label}. Kịch bản đã dừng trước bước tiếp theo.')
                 if self._abort_event.wait(min(0.2, remaining)):
                     return
@@ -694,7 +795,7 @@ class MacroStorage:
     @staticmethod
     def validate_profile(profile):
         allowed = {'mouse_click', 'mouse_move', 'mouse_scroll', 'key_press', 'key_release', 'copy_field', 'paste_date',
-                   'wait_window', 'wait_image'}
+                   'wait_window', 'wait_image', 'list_next'}
         if not profile.name or len(profile.actions) > 100000:
             raise ValueError('Tên kịch bản trống hoặc quá nhiều bước.')
         if profile.hotkey:
@@ -725,6 +826,17 @@ class MacroStorage:
             if action.action_type.startswith('wait_'):
                 if not math.isfinite(action.timeout) or not 0 < action.timeout <= 3600:
                     raise ValueError('Thời hạn chờ phải lớn hơn 0 và tối đa 3600 giây.')
+                if action.on_timeout not in (None, 'stop_error', 'stop_ok', 'skip_loop'):
+                    raise ValueError('Hành động khi hết hạn chờ không hợp lệ.')
+            if action.action_type == 'list_next':
+                if not all(isinstance(v, int) for v in (action.x, action.y, action.width, action.height)):
+                    raise ValueError('Thiếu tọa độ hoặc kích thước vùng danh sách cuộn.')
+                if not (20 <= action.width <= 16000 and 20 <= action.height <= 16000):
+                    raise ValueError('Kích thước vùng danh sách phải từ 20 đến 16000 pixel.')
+                if action.row_height is None or not math.isfinite(action.row_height) or not 8 <= action.row_height <= 500:
+                    raise ValueError('Chiều cao 1 dòng phải từ 8 đến 500 pixel.')
+                if action.scroll_steps is not None and (type(action.scroll_steps) is not int or not -20 <= action.scroll_steps <= -1):
+                    raise ValueError('Số nấc cuộn xuống phải từ -1 đến -20.')
             if action.action_type == 'wait_window' and not (action.window_title or '').strip():
                 raise ValueError('Thiếu tên cửa sổ cần chờ.')
             if action.action_type == 'wait_image':
@@ -892,6 +1004,7 @@ class MacroManager:
         self.panel_size = None
         self.script_activation = 'mouse'
         self.animations_enabled = True
+        self.sounds_enabled = True
 
         # Global HotKeys Listener
         self._global_hotkeys: Optional[keyboard.GlobalHotKeys] = None
@@ -984,6 +1097,9 @@ class MacroManager:
             self.hotkey_panic_str = settings.get("hotkey_panic", "ESC")
             self.minimize_to_tray_on_close = settings.get("minimize_to_tray_on_close", True)
             self.animations_enabled = bool(settings.get("animations_enabled", True))
+            self.sounds_enabled = bool(settings.get("sounds_enabled", True))
+            import sound_fx
+            sound_fx.set_enabled(self.sounds_enabled)
             activation = settings.get('script_activation', 'mouse')
             self.script_activation = activation if activation in ('mouse', 'hotkey') else 'mouse'
             size = settings.get('panel_size')
@@ -1002,6 +1118,7 @@ class MacroManager:
             "button_hotkeys": self.button_hotkeys,
             "button_hotkey_scopes": self.button_hotkey_scopes,
             "animations_enabled": self.animations_enabled,
+            "sounds_enabled": self.sounds_enabled,
         }
         MacroStorage.save_library(self.profiles, self.library_path, settings=settings)
 

@@ -22,6 +22,7 @@ SHORTCUT_ACTIONS = {
     'clear_actions': ('Xóa hết bước', '', 'global'),
     'wait_window': ('Thêm chờ cửa sổ', '', 'global'),
     'wait_image': ('Thêm chờ ảnh / nút', '', 'global'),
+    'list_next': ('Thêm chọn dòng danh sách cuộn', '', 'global'),
     'edit_condition': ('Sửa điều kiện đang chọn', '', 'global'),
     'details': ('Mở / đóng phần chi tiết các bước', '', 'global'),
     'prev_page': ('Trang bước trước', '', 'global'),
