@@ -1995,8 +1995,9 @@ class HocVetApp:
         elif act_type == 'list_next':
             t_name = '☰ Danh sách tự chạy'
             approx = max(1, int(action.height // action.row_height)) if action.height and action.row_height else 1
-            click_mode = ' · Nhấp đúp' if action.double_click else ''
-            detail = f'Dòng 1 → hết (~{approx} dòng/khung, tự cuộn nếu có thanh cuộn) · {action.row_height:g}px/dòng{click_mode}'
+            clicks = action.click_count if action.click_count in (1, 2, 3) else (1 if action.double_click is False else 2)
+            click_mode = {1: 'Bấm 1×', 2: 'Nhấp đúp 2×', 3: 'Kích hoạt + đúp 3×'}[clicks]
+            detail = f'Dòng 1 → hết (~{approx} dòng/khung) · {action.row_height:g}px · {click_mode}'
         elif act_type in ('copy_field', 'paste_date'):
             t_name = '▤ Dán ngày → 3 ô HIS' if act_type == 'paste_date' else '▤ Lấy dữ liệu HIS'
             detail = f'{action.data_label or action.data_field} · STT {action.data_row} + tự tăng mỗi vòng'
@@ -2411,7 +2412,17 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
         list_region = [existing.x, existing.y, existing.width, existing.height] if existing and kind == 'list_next' else [None, None, None, None]
         row_height_var = tk.StringVar(value=str(existing.row_height) if existing and existing.row_height else '28')
         scroll_notches_var = tk.StringVar(value=str(abs(existing.scroll_steps)) if existing and existing.scroll_steps else '1')
-        double_click_var = tk.BooleanVar(value=bool(existing and existing.double_click))
+        click_modes = [
+            (2, 'Nhấp đúp 2 lần (khuyên dùng cho HIS để nạp dữ liệu)'),
+            (3, 'Kích hoạt cửa sổ + Nhấp đúp 3 lần (nếu popup HIS hay mất focus)'),
+            (1, 'Nhấp 1 lần (dùng nếu nhấp đúp làm đóng danh sách)'),
+        ]
+        click_mode_labels = [label for _, label in click_modes]
+        existing_clicks = (
+            existing.click_count if (existing and existing.click_count in (1, 2, 3))
+            else (1 if (existing and existing.double_click is False) else 2)
+        )
+        click_mode_var = tk.StringVar(value=dict(click_modes).get(existing_clicks, click_mode_labels[0]))
         replace_click_var = tk.BooleanVar(value=True)
         auto_loop_zero_var = tk.BooleanVar(value=(not existing and active.loop_count == 1))
         preview_state = {'image': None, 'photo': None, 'clashes': []}
@@ -2590,10 +2601,10 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
             ttk.Label(tune, text='Cuộn mỗi lần:').pack(side=tk.LEFT)
             ttk.Entry(tune, textvariable=scroll_notches_var, width=4).pack(side=tk.LEFT, padx=(6, 4))
             ttk.Label(tune, text='nấc (mặc định 1)').pack(side=tk.LEFT)
-            ttk.Checkbutton(
-                box, variable=double_click_var,
-                text='Nhấp đúp vào mỗi dòng (chỉ bật nếu phần mềm HIS yêu cầu bấm 2 lần mới tải dữ liệu)',
-            ).pack(anchor='w', pady=(4, 0))
+            click_row = ttk.Frame(box)
+            click_row.pack(fill=tk.X, pady=(4, 0))
+            ttk.Label(click_row, text='Kiểu bấm dòng:').pack(side=tk.LEFT, padx=(0, 8))
+            ttk.Combobox(click_row, textvariable=click_mode_var, values=click_mode_labels, state='readonly').pack(side=tk.LEFT, fill=tk.X, expand=True)
 
             replace_chk = None
             if not existing:
@@ -2622,13 +2633,14 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
                     notches = int(scroll_notches_var.get().strip())
                     if not 1 <= notches <= 20:
                         raise ValueError('Số nấc cuộn phải từ 1 đến 20.')
+                    clicks_val = {label: code for code, label in click_modes}.get(click_mode_var.get(), 2)
                     action = MacroAction(
                         'list_next', delay=existing.delay if existing else 0,
                         x=list_region[0], y=list_region[1],
                         width=list_region[2], height=list_region[3],
                         row_height=float(row_height_var.get().strip()),
                         scroll_steps=-notches,
-                        double_click=True if double_click_var.get() else None,
+                        click_count=clicks_val,
                     )
                 else:
                     label_to_code = {label: code for code, label in timeout_modes}

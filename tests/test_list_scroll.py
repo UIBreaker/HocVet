@@ -105,7 +105,8 @@ class ListScrollTests(unittest.TestCase):
             row = int((pos[1] - 200 + scroll[0]) // row_h)
             if pos[0] < 500:
                 selected[0] = row
-                clicked_rows.append(row)
+                if not clicked_rows or clicked_rows[-1] != row:
+                    clicked_rows.append(row)
             else:
                 if selected[0] is not None:
                     if selected[0] in paid:
@@ -181,7 +182,7 @@ class ListScrollTests(unittest.TestCase):
         clicked_rows = []
         player = MacroPlayer()
         player.mouse_controller = FakeMouse(
-            lambda pos: clicked_rows.append(int((pos[1] - 200) // row_h)),
+            lambda pos: clicked_rows.append(int((pos[1] - 200) // row_h)) if (not clicked_rows or clicked_rows[-1] != int((pos[1] - 200) // row_h)) else None,
             lambda dy: None,  # Không có thanh cuộn dọc nên scrollTop luôn = 0
         )
         action = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=height, row_height=row_h, scroll_steps=-1)
@@ -219,32 +220,39 @@ class ListScrollTests(unittest.TestCase):
         player.mouse_controller = RecordingMouse()
         img5 = _render_virtual_list(5, 0, width=320, height=290, row_h=28.75)
 
-        # Kiểm tra bấm 1 lần dứt khoát: chờ trước bấm (0.04s) -> giữ nút (0.06s) -> chờ tải dòng (0.12s)
-        single = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1)
+        # Mặc định (click_count=None) tự nâng cấp lên nhấp đúp 2 lần cho HIS + chờ nạp dữ liệu 0.28s
+        default_act = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1)
         with patch('PIL.ImageGrab.grab', return_value=img5), \
                 patch.object(player._abort_event, 'wait', side_effect=fake_wait):
-            player._execute_list_next(single, 1)
-        self.assertEqual(
-            [e[0] for e in events],
-            ['wait', 'press', 'wait', 'release', 'wait'],
-        )
-        self.assertEqual(waits, [0.04, 0.06, 0.12])
-
-        # Kiểm tra nhấp đúp (double_click=True) và lưu/đọc lại qua MacroStorage
-        events.clear()
-        waits.clear()
-        player._list_state.clear()
-        dbl = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1, double_click=True)
-        MacroStorage.validate_profile(ScriptProfile(actions=[dbl]))
-        self.assertTrue(MacroAction.from_dict(dbl.to_dict()).double_click)
-        with patch('PIL.ImageGrab.grab', return_value=img5), \
-                patch.object(player._abort_event, 'wait', side_effect=fake_wait):
-            player._execute_list_next(dbl, 1)
+            player._execute_list_next(default_act, 1)
         self.assertEqual(
             [e[0] for e in events],
             ['wait', 'press', 'wait', 'release', 'wait', 'press', 'wait', 'release', 'wait'],
         )
-        self.assertEqual(waits, [0.04, 0.06, 0.06, 0.06, 0.12])
+        self.assertEqual(waits, [0.04, 0.055, 0.065, 0.055, 0.28])
+
+        # Chế độ bấm 1 lần (click_count=1)
+        events.clear(); waits.clear(); player._list_state.clear()
+        single = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1, click_count=1)
+        with patch('PIL.ImageGrab.grab', return_value=img5), \
+                patch.object(player._abort_event, 'wait', side_effect=fake_wait):
+            player._execute_list_next(single, 1)
+        self.assertEqual([e[0] for e in events], ['wait', 'press', 'wait', 'release', 'wait'])
+        self.assertEqual(waits, [0.04, 0.06, 0.18])
+
+        # Chế độ kích hoạt popup + nhấp đúp (click_count=3) và lưu/đọc lại qua MacroStorage
+        events.clear(); waits.clear(); player._list_state.clear()
+        triple = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1, click_count=3)
+        MacroStorage.validate_profile(ScriptProfile(actions=[triple]))
+        self.assertEqual(MacroAction.from_dict(triple.to_dict()).click_count, 3)
+        with patch('PIL.ImageGrab.grab', return_value=img5), \
+                patch.object(player._abort_event, 'wait', side_effect=fake_wait):
+            player._execute_list_next(triple, 1)
+        self.assertEqual(
+            [e[0] for e in events],
+            ['wait', 'press', 'wait', 'release', 'wait', 'press', 'wait', 'release', 'wait', 'press', 'wait', 'release', 'wait'],
+        )
+        self.assertEqual(waits, [0.04, 0.05, 0.11, 0.055, 0.065, 0.055, 0.28])
 
     def test_list_next_replaces_selected_click_pair_sets_loop_zero_and_reorders(self):
         import tkinter as tk

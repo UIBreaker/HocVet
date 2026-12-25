@@ -125,6 +125,7 @@ class MacroAction:
     row_height: Optional[float] = None
     scroll_steps: Optional[int] = None
     double_click: Optional[bool] = None
+    click_count: Optional[int] = None  # 1=nhấp 1 lần, 2=nhấp đúp (mặc định HIS), 3=kích hoạt + nhấp đúp
     on_timeout: Optional[str] = None  # None/'stop_error', 'stop_ok', 'skip_loop'
 
     def to_dict(self) -> Dict[str, Any]:
@@ -156,6 +157,7 @@ class MacroAction:
             row_height=float(row_h) if row_h is not None else None,
             scroll_steps=data.get('scroll_steps'),
             double_click=data.get('double_click'),
+            click_count=data.get('click_count'),
             on_timeout=data.get('on_timeout'),
         )
 
@@ -659,25 +661,53 @@ class MacroPlayer:
 
         click_y = y + round(next_y)
         check_point(click_x, click_y)
-        # Di chuyển chuột, đợi hệ thống nhận đúng vị trí rồi nhấn giữ dứt khoát (tránh nhấn quá nhanh 0ms bị bỏ qua).
+        # Di chuyển chuột, đợi hệ thống nhận đúng vị trí rồi bấm dứt khoát (mặc định nhấp đúp 2 lần cho HIS).
         self.mouse_controller.position = (click_x, click_y)
         if self._abort_event.wait(0.04):
             return
-        taps = 2 if action.double_click else 1
-        for tap in range(taps):
-            if tap > 0 and self._abort_event.wait(0.06):
-                return
+        if action.click_count in (1, 2, 3):
+            clicks = action.click_count
+        else:
+            clicks = 1 if action.double_click is False else 2
+
+        def firm_tap(hold_sec):
             self.mouse_controller.press(mouse.Button.left)
             self._held_buttons.add(mouse.Button.left)
             try:
-                if self._abort_event.wait(0.06):
-                    return
+                return self._abort_event.wait(hold_sec)
             finally:
                 self.mouse_controller.release(mouse.Button.left)
                 self._held_buttons.discard(mouse.Button.left)
-        # Chờ nhẹ để phần mềm đích tải dữ liệu dòng vừa chọn trước khi chạy bước tiếp theo.
-        if self._abort_event.wait(0.12):
-            return
+
+        if clicks == 1:
+            if firm_tap(0.06):
+                return
+            if self._abort_event.wait(0.18):
+                return
+        elif clicks == 2:
+            # Nhấp đúp đúng nhịp Windows (down->down ~120ms < 500ms) để HIS WinForms/DevExpress nạp dữ liệu dòng.
+            if firm_tap(0.055):
+                return
+            if self._abort_event.wait(0.065):
+                return
+            if firm_tap(0.055):
+                return
+            if self._abort_event.wait(0.28):
+                return
+        else:
+            # Kích hoạt popup đang mất focus (1 lần) -> chờ 110ms -> nhấp đúp dứt khoát nạp dữ liệu.
+            if firm_tap(0.05):
+                return
+            if self._abort_event.wait(0.11):
+                return
+            if firm_tap(0.055):
+                return
+            if self._abort_event.wait(0.065):
+                return
+            if firm_tap(0.055):
+                return
+            if self._abort_event.wait(0.28):
+                return
         self._list_state[action_index] = next_y
 
     def _execute_action(self, action: MacroAction, action_index: int = 0):
@@ -855,6 +885,8 @@ class MacroStorage:
                     raise ValueError('Số nấc cuộn xuống phải từ -1 đến -20.')
                 if action.double_click is not None and type(action.double_click) is not bool:
                     raise ValueError('Tùy chọn nhấp đúp không hợp lệ.')
+                if action.click_count is not None and (type(action.click_count) is not int or action.click_count not in (1, 2, 3)):
+                    raise ValueError('Số lần bấm chọn dòng phải là 1, 2 hoặc 3.')
             if action.action_type == 'wait_window' and not (action.window_title or '').strip():
                 raise ValueError('Thiếu tên cửa sổ cần chờ.')
             if action.action_type == 'wait_image':

@@ -1,3 +1,21 @@
+# Học Vẹt v0.26.2
+
+- **Chế độ chọn dòng 3 mức cho Danh sách tự chạy (`click_count`: 1 / 2 / 3)**:
+  - **Nhấp đúp 2 lần (mặc định cho HIS)**: Tự động dùng nhịp nhấp đúp chuẩn Windows (`~120ms` giữa 2 lần nhấn) kèm chờ tải dữ liệu `280ms` để các lưới HIS WinForms / DevExpress nạp chắc chắn dòng vừa chọn.
+  - **Nhấp 1 lần (`click_count = 1`)**: Giữ nút `60ms` và chờ tải `180ms` cho các danh sách chỉ cần bấm đơn.
+  - **Kích hoạt popup + nhấp đúp (`click_count = 3`)**: Nhấp 1 lần lấy focus cửa sổ popup đang mất tiêu điểm → chờ `110ms` → nhấp đúp dứt khoát nạp dữ liệu.
+- Lưu bền vững lựa chọn `click_count` theo từng bước `list_next`, tương thích ngược với kịch bản cũ (tự nâng lên nhấp đúp mặc định cho HIS trừ khi đã tắt nhấp đúp) và dừng tức thì khi nhấn `Esc`.
+
+## Nâng cấp và tải về
+
+Đóng phiên bản đang chạy rồi thay EXE hoặc giải nén ZIP mới. Dữ liệu và cài đặt được giữ tại `%LOCALAPPDATA%\HocVet`; không xóa thư mục này.
+
+- `HocVet.exe`: chạy trực tiếp trên Windows, không cần Python.
+- `HocVet-v0.26.2-Windows.zip`: ứng dụng, README, ảnh hướng dẫn và giấy phép.
+- `SHA256SUMS.txt`: mã kiểm tra EXE và ZIP.
+
+---
+
 # Học Vẹt v0.26.1
 
 - **Cải thiện độ tin cậy khi chọn dòng trong Danh sách tự chạy (`list_next`)**: Di chuyển chuột ổn định vị trí (`40ms`), giữ nút chuột dứt khoát (`60ms`) để tránh phần mềm HIS bỏ sót cú bấm 0ms, và chờ nhẹ (`120ms`) cho dữ liệu dòng tải xong trước khi sang bước tiếp theo (vẫn hủy tức thì khi nhấn `Esc`).
