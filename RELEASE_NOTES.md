@@ -1,3 +1,18 @@
+# Học Vẹt v0.26.1
+
+- **Cải thiện độ tin cậy khi chọn dòng trong Danh sách tự chạy (`list_next`)**: Di chuyển chuột ổn định vị trí (`40ms`), giữ nút chuột dứt khoát (`60ms`) để tránh phần mềm HIS bỏ sót cú bấm 0ms, và chờ nhẹ (`120ms`) cho dữ liệu dòng tải xong trước khi sang bước tiếp theo (vẫn hủy tức thì khi nhấn `Esc`).
+- **Tùy chọn nhấp đúp mỗi dòng (`double_click`)**: Bổ sung ô chọn *"Nhấp đúp vào mỗi dòng"* trong hộp thoại cấu hình Danh sách tự chạy (dành cho các màn hình HIS yêu cầu nhấp đúp mới nạp dữ liệu), hiển thị rõ `· Nhấp đúp` trong bảng bước và lưu bền vững theo kịch bản.
+
+## Nâng cấp và tải về
+
+Đóng phiên bản đang chạy rồi thay EXE hoặc giải nén ZIP mới. Dữ liệu và cài đặt được giữ tại `%LOCALAPPDATA%\HocVet`; không xóa thư mục này.
+
+- `HocVet.exe`: chạy trực tiếp trên Windows, không cần Python.
+- `HocVet-v0.26.1-Windows.zip`: ứng dụng, README, ảnh hướng dẫn và giấy phép.
+- `SHA256SUMS.txt`: mã kiểm tra EXE và ZIP.
+
+---
+
 # Học Vẹt v0.26.0
 
 - **Danh sách tự chạy & cuộn thông minh (`list_next`)**: Quét tự động từng dòng trong danh sách dài (HIS / bảng cuộn), tự nhận diện chiều cao dòng thập phân (`detect_row_height`), đo chính xác số pixel cuộn thực tế (`measure_vertical_scroll`), tự phát hiện dòng trống / chạm đáy để dừng sạch, tự thay thế cú bấm chuột cũ nằm trong khung danh sách và tự đặt chế độ lặp liên tục (`loop_count = 0`).

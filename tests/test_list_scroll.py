@@ -196,6 +196,56 @@ class ListScrollTests(unittest.TestCase):
         self.assertTrue(outcome['ok'], outcome)
         self.assertEqual(clicked_rows, list(range(13)))
 
+    def test_list_next_holds_click_firmly_waits_for_load_and_supports_double_click(self):
+        waits = []
+        events = []
+
+        class RecordingMouse:
+            def __init__(self):
+                self.position = (0, 0)
+            def press(self, button):
+                events.append(('press', self.position))
+            def release(self, button):
+                events.append(('release', self.position))
+            def scroll(self, dx, dy):
+                events.append(('scroll', dy))
+
+        def fake_wait(seconds):
+            waits.append(seconds)
+            events.append(('wait', seconds))
+            return False
+
+        player = MacroPlayer()
+        player.mouse_controller = RecordingMouse()
+        img5 = _render_virtual_list(5, 0, width=320, height=290, row_h=28.75)
+
+        # Kiểm tra bấm 1 lần dứt khoát: chờ trước bấm (0.04s) -> giữ nút (0.06s) -> chờ tải dòng (0.12s)
+        single = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1)
+        with patch('PIL.ImageGrab.grab', return_value=img5), \
+                patch.object(player._abort_event, 'wait', side_effect=fake_wait):
+            player._execute_list_next(single, 1)
+        self.assertEqual(
+            [e[0] for e in events],
+            ['wait', 'press', 'wait', 'release', 'wait'],
+        )
+        self.assertEqual(waits, [0.04, 0.06, 0.12])
+
+        # Kiểm tra nhấp đúp (double_click=True) và lưu/đọc lại qua MacroStorage
+        events.clear()
+        waits.clear()
+        player._list_state.clear()
+        dbl = MacroAction('list_next', 0.0, x=100, y=200, width=320, height=290, row_height=28.75, scroll_steps=-1, double_click=True)
+        MacroStorage.validate_profile(ScriptProfile(actions=[dbl]))
+        self.assertTrue(MacroAction.from_dict(dbl.to_dict()).double_click)
+        with patch('PIL.ImageGrab.grab', return_value=img5), \
+                patch.object(player._abort_event, 'wait', side_effect=fake_wait):
+            player._execute_list_next(dbl, 1)
+        self.assertEqual(
+            [e[0] for e in events],
+            ['wait', 'press', 'wait', 'release', 'wait', 'press', 'wait', 'release', 'wait'],
+        )
+        self.assertEqual(waits, [0.04, 0.06, 0.06, 0.06, 0.12])
+
     def test_list_next_replaces_selected_click_pair_sets_loop_zero_and_reorders(self):
         import tkinter as tk
         from tkinter import ttk

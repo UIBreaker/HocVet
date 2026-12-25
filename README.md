@@ -1,20 +1,20 @@
-# Học Vẹt · v0.26.0
+# Học Vẹt · v0.26.1
 
 Trợ lý ghi và phát lại thao tác chuột / bàn phím trên Windows, dành cho công việc văn phòng và phần mềm HIS.
 
 **Tác giả:** Nhật Nam ([@UIBreaker](https://github.com/UIBreaker)) · **Giấy phép:** [MIT](LICENSE)
 
-## Có gì mới trong 0.26.0
+## Có gì mới trong 0.26.1
 
-- **Danh sách tự chạy & cuộn thông minh (`list_next`)**: Tự nhận diện chiều cao dòng, đo pixel cuộn thực tế, tự dừng khi hết dòng trống/chạm đáy và hỗ trợ `on_timeout` (`skip_loop` bỏ qua vòng, `stop_ok` dừng sạch).
-- **Âm thanh phím cơ & tiếng vẹt (`sound_fx`)**: Tổng hợp âm switch phím cơ, tiếng `tick` thanh tốc độ và âm báo trong bộ nhớ (không cần file ngoài), có nút bật/tắt trong Cài đặt.
-- **Giao diện Modern Keycap Desk & sửa bước tiện lợi**: Bảng màu bàn phím cơ PBT + sắc vẹt tương phản cao, thanh gạt tốc độ có khấc, đổi thứ tự bước và xóa gọn trọn cặp bấm chuột.
+- **Chọn dòng danh sách tin cậy hơn (`list_next`)**: Chờ chuột ổn định, nhấn giữ dứt khoát và đợi nhẹ cho HIS tải dữ liệu dòng vừa chọn trước khi chạy bước kế tiếp.
+- **Hỗ trợ nhấp đúp mỗi dòng (`double_click`)**: Bổ sung tùy chọn nhấp đúp cho các danh sách HIS yêu cầu bấm 2 lần để mở/nạp ca.
+- Kế thừa toàn bộ tính năng v0.26.0: Danh sách tự chạy/cuộn thông minh, âm thanh phím cơ & tiếng vẹt (`sound_fx`), dừng khẩn cấp `Esc` mọi lúc và giao diện Modern Keycap Desk.
 
 Chi tiết tại [ghi chú phát hành](RELEASE_NOTES.md).
 
 ## Tải và chạy
 
-Tải **HocVet.exe** hoặc **HocVet-v0.26.0-Windows.zip** tại [bản phát hành 0.26.0](https://github.com/UIBreaker/HocVet/releases/tag/v0.26.0); **SHA256SUMS.txt** dùng để kiểm tra file tải về. Xem bản mới nhất tại [GitHub Releases](https://github.com/UIBreaker/HocVet/releases/latest). Giải nén ZIP rồi chạy **Học Vẹt.exe**, hoặc chạy trực tiếp **HocVet.exe**; không cần cài Python. Chế độ Web riêng cần Microsoft Edge đã cài. Giao diện hiển thị tên **Học Vẹt**; kho mã tại **UIBreaker/HocVet**.
+Tải **HocVet.exe** hoặc **HocVet-v0.26.1-Windows.zip** tại [bản phát hành 0.26.1](https://github.com/UIBreaker/HocVet/releases/tag/v0.26.1); **SHA256SUMS.txt** dùng để kiểm tra file tải về. Xem bản mới nhất tại [GitHub Releases](https://github.com/UIBreaker/HocVet/releases/latest). Giải nén ZIP rồi chạy **Học Vẹt.exe**, hoặc chạy trực tiếp **HocVet.exe**; không cần cài Python. Chế độ Web riêng cần Microsoft Edge đã cài. Giao diện hiển thị tên **Học Vẹt**; kho mã tại **UIBreaker/HocVet**.
 
 Đóng phiên bản đang chạy trước khi mở EXE mới. Nếu nâng cấp từ bản trước 0.21.0, đóng hết các phiên cũ một lần để cơ chế một phiên có hiệu lực. Dữ liệu và cài đặt được giữ trong `%LOCALAPPDATA%\HocVet`; không xóa thư mục này khi nâng cấp.
 

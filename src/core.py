@@ -124,6 +124,7 @@ class MacroAction:
     height: Optional[int] = None
     row_height: Optional[float] = None
     scroll_steps: Optional[int] = None
+    double_click: Optional[bool] = None
     on_timeout: Optional[str] = None  # None/'stop_error', 'stop_ok', 'skip_loop'
 
     def to_dict(self) -> Dict[str, Any]:
@@ -154,6 +155,7 @@ class MacroAction:
             height=data.get('height'),
             row_height=float(row_h) if row_h is not None else None,
             scroll_steps=data.get('scroll_steps'),
+            double_click=data.get('double_click'),
             on_timeout=data.get('on_timeout'),
         )
 
@@ -657,11 +659,25 @@ class MacroPlayer:
 
         click_y = y + round(next_y)
         check_point(click_x, click_y)
+        # Di chuyển chuột, đợi hệ thống nhận đúng vị trí rồi nhấn giữ dứt khoát (tránh nhấn quá nhanh 0ms bị bỏ qua).
         self.mouse_controller.position = (click_x, click_y)
-        self.mouse_controller.press(mouse.Button.left)
-        self._held_buttons.add(mouse.Button.left)
-        self.mouse_controller.release(mouse.Button.left)
-        self._held_buttons.discard(mouse.Button.left)
+        if self._abort_event.wait(0.04):
+            return
+        taps = 2 if action.double_click else 1
+        for tap in range(taps):
+            if tap > 0 and self._abort_event.wait(0.06):
+                return
+            self.mouse_controller.press(mouse.Button.left)
+            self._held_buttons.add(mouse.Button.left)
+            try:
+                if self._abort_event.wait(0.06):
+                    return
+            finally:
+                self.mouse_controller.release(mouse.Button.left)
+                self._held_buttons.discard(mouse.Button.left)
+        # Chờ nhẹ để phần mềm đích tải dữ liệu dòng vừa chọn trước khi chạy bước tiếp theo.
+        if self._abort_event.wait(0.12):
+            return
         self._list_state[action_index] = next_y
 
     def _execute_action(self, action: MacroAction, action_index: int = 0):
@@ -837,6 +853,8 @@ class MacroStorage:
                     raise ValueError('Chiều cao 1 dòng phải từ 8 đến 500 pixel.')
                 if action.scroll_steps is not None and (type(action.scroll_steps) is not int or not -20 <= action.scroll_steps <= -1):
                     raise ValueError('Số nấc cuộn xuống phải từ -1 đến -20.')
+                if action.double_click is not None and type(action.double_click) is not bool:
+                    raise ValueError('Tùy chọn nhấp đúp không hợp lệ.')
             if action.action_type == 'wait_window' and not (action.window_title or '').strip():
                 raise ValueError('Thiếu tên cửa sổ cần chờ.')
             if action.action_type == 'wait_image':

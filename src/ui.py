@@ -1995,7 +1995,8 @@ class HocVetApp:
         elif act_type == 'list_next':
             t_name = '☰ Danh sách tự chạy'
             approx = max(1, int(action.height // action.row_height)) if action.height and action.row_height else 1
-            detail = f'Dòng 1 → hết (~{approx} dòng/khung, tự cuộn nếu có thanh cuộn) · {action.row_height:g}px/dòng'
+            click_mode = ' · Nhấp đúp' if action.double_click else ''
+            detail = f'Dòng 1 → hết (~{approx} dòng/khung, tự cuộn nếu có thanh cuộn) · {action.row_height:g}px/dòng{click_mode}'
         elif act_type in ('copy_field', 'paste_date'):
             t_name = '▤ Dán ngày → 3 ô HIS' if act_type == 'paste_date' else '▤ Lấy dữ liệu HIS'
             detail = f'{action.data_label or action.data_field} · STT {action.data_row} + tự tăng mỗi vòng'
@@ -2410,6 +2411,7 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
         list_region = [existing.x, existing.y, existing.width, existing.height] if existing and kind == 'list_next' else [None, None, None, None]
         row_height_var = tk.StringVar(value=str(existing.row_height) if existing and existing.row_height else '28')
         scroll_notches_var = tk.StringVar(value=str(abs(existing.scroll_steps)) if existing and existing.scroll_steps else '1')
+        double_click_var = tk.BooleanVar(value=bool(existing and existing.double_click))
         replace_click_var = tk.BooleanVar(value=True)
         auto_loop_zero_var = tk.BooleanVar(value=(not existing and active.loop_count == 1))
         preview_state = {'image': None, 'photo': None, 'clashes': []}
@@ -2588,6 +2590,10 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
             ttk.Label(tune, text='Cuộn mỗi lần:').pack(side=tk.LEFT)
             ttk.Entry(tune, textvariable=scroll_notches_var, width=4).pack(side=tk.LEFT, padx=(6, 4))
             ttk.Label(tune, text='nấc (mặc định 1)').pack(side=tk.LEFT)
+            ttk.Checkbutton(
+                box, variable=double_click_var,
+                text='Nhấp đúp vào mỗi dòng (chỉ bật nếu phần mềm HIS yêu cầu bấm 2 lần mới tải dữ liệu)',
+            ).pack(anchor='w', pady=(4, 0))
 
             replace_chk = None
             if not existing:
@@ -2622,6 +2628,7 @@ Kịch bản có thể chứa thông tin đã gõ và ảnh chụp màn hình; k
                         width=list_region[2], height=list_region[3],
                         row_height=float(row_height_var.get().strip()),
                         scroll_steps=-notches,
+                        double_click=True if double_click_var.get() else None,
                     )
                 else:
                     label_to_code = {label: code for code, label in timeout_modes}
