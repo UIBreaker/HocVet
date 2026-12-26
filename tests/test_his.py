@@ -301,7 +301,6 @@ class HisUITests(unittest.TestCase):
         with patch('core.keyboard.Listener'),patch('core.mouse.Listener'),patch('core.play_sound'):
             self.app.manager.start_recording()
             self.app._pin_controls();self.app._process_ui_events()
-            self.assertTrue(self.app.record_notice.environment_enabled)
             self.app._show_his_environment()
             self.assertEqual(self.app.his_window.state(),'normal')
             self.assertEqual(self.app.manager.state,MacroManager.STATE_RECORDING)
@@ -515,50 +514,27 @@ class HisUITests(unittest.TestCase):
         self.assertEqual(panel.actions,engine.actions)
 
     def test_installation_feedback_and_separate_window_lifecycle(self):
-        from extensions_ui import ThemedMessages
+        # Hỗ trợ ĐK KCB HIS đã được bỏ khỏi Tiện ích mở rộng; vẫn đảm bảo quản lý cửa sổ HIS tách biệt không thêm tab.
         extension=self.app.extensions
-        self.root.update_idletasks()
-        self.assertEqual(extension.install.winfo_manager(),'pack')
-        self.assertEqual(extension.remove.winfo_manager(),'')
-        self.assertEqual(extension.open.winfo_manager(),'')
-        extension.change_installation(True)
-        self.assertTrue(extension.busy)
-        self.assertIn('Đang cài',extension.status.cget('text'))
-        with patch.object(self.app,'_do_start_record') as start:
-            self.app._cmd_start_recording();start.assert_not_called()
-        extension.finish_installation(True)
-        self.root.update_idletasks()
-        self.assertEqual(extension.install.winfo_manager(),'')
-        self.assertEqual(extension.remove.winfo_manager(),'pack')
-        self.assertEqual(extension.open.winfo_manager(),'pack')
-        self.assertFalse(extension.busy);self.assertTrue(self.app.his.installed)
-        self.assertIn('HOÀN TẤT',extension.status.cget('text'))
+        self.assertFalse(hasattr(extension,'install'))
+        self.assertTrue(hasattr(extension,'list_install'))
+        self.install()
         win=self.app.his_window;win.focus_force=Mock()
         self.assertEqual(win.state(),'withdrawn');self.assertEqual(len(self.app.tabs.tabs()),4)
         self.assertNotIn('Môi trường thao tác',[self.app.tabs.tab(tab,'text') for tab in self.app.tabs.tabs()])
         field=self.app.his.add_field('Tên');self.app.his.set_cell(0,field,'Mẫu giữ lại')
         self.app._show_his_environment();self.assertEqual(self.root.state(),'withdrawn')
         self.app._hide_his_environment();self.assertEqual(win.state(),'withdrawn')
-        with patch.object(ThemedMessages,'askyesno',return_value=False):extension.change_installation(False)
-        self.assertTrue(self.app.his.installed)
-        with patch.object(ThemedMessages,'askyesno',return_value=True):extension.change_installation(False)
-        self.assertTrue(extension.busy);extension.finish_installation(False)
-        self.root.update_idletasks()
-        self.assertEqual(extension.install.winfo_manager(),'pack')
-        self.assertEqual(extension.remove.winfo_manager(),'')
-        self.assertEqual(extension.open.winfo_manager(),'')
+        self.app._set_his_installed(False)
         self.assertIsNone(self.app.his_window);self.assertFalse(win.winfo_exists())
-        extension.change_installation(True);extension.finish_installation(True)
+        self.install()
         self.assertEqual(self.app.his.rows[0][field],'Mẫu giữ lại')
 
-    def test_panel_environment_button_and_hide_move_restore_during_work(self):
+    def test_panel_omits_environment_button_and_handles_hide_move_restore_during_work(self):
         from types import SimpleNamespace
         self.install();self.app._pin_controls();notice=self.app.record_notice
         self.root.update_idletasks()
-        self.assertIsNotNone(notice.environment_button)
-        self.assertEqual(str(notice.environment_button.cget('state')),'normal')
-        with patch.object(self.app,'_show_his_environment') as open_environment:
-            notice.on_environment=open_environment;notice.environment_button.invoke();open_environment.assert_called_once()
+        self.assertFalse(hasattr(notice,'environment_button'))
         notice.set_busy(True);notice.start_drag_at(notice.window.winfo_x()+10,notice.window.winfo_y()+10)
         recorder=self.app.manager.recorder;recorder.is_recording=True
         from pynput import mouse

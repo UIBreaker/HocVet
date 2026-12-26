@@ -26,9 +26,6 @@ class RecordNotice:
         self._row_height = self._chrome_height = None
         self._fitting = False
         self._resizing = False
-        self.environment_enabled = False
-        self.environment_available = True
-        self.on_environment = None
         self.hidden=False;self.on_hide=None;self.on_geometry=None
         self.moving=False
 
@@ -51,13 +48,6 @@ class RecordNotice:
         if self.busy != busy:
             self.busy = busy
             if self.pinned and self.launcher: self._render_profiles()
-
-    def set_environment_enabled(self, enabled, available=True):
-        if (self.environment_enabled,self.environment_available)!=(enabled,available):
-            if self.environment_enabled!=enabled:self._row_height=self._chrome_height=None
-            self.environment_enabled=enabled
-            self.environment_available=available
-            if self.pinned and self.launcher:self._render_profiles()
 
     def _render_profiles(self):
         for child in self.launcher.winfo_children(): child.destroy()
@@ -139,12 +129,6 @@ class RecordNotice:
             command=lambda:self.on_stop() if self.activation=='mouse' else None,
             state='normal' if self.busy and self.activation=='mouse' else 'disabled')
         self.stop_button.pack(side='right')
-        self.environment_button=None
-        if self.environment_enabled:
-            self.environment_button=ttk.Button(self.launcher,text='Mở môi trường HIS',takefocus=False,
-                command=lambda:self.on_environment() if self.on_environment else None,
-                state='normal' if self.environment_available else 'disabled')
-            self.environment_button.pack(side='bottom',fill='x',pady=(6,0),before=footer)
         if self._layout_timer is None:
             self._layout_timer = self.root.after_idle(self._fit_layout)
 

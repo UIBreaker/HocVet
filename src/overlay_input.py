@@ -23,6 +23,7 @@ class OverlayInput:
         self.on_hide=lambda:None
         self.on_drag_start=self.on_drag_move=lambda x,y:None
         self.on_drag_end=lambda:None
+        self.on_physical_mouse=None
         self._dragging=False
         self.user = ctypes.WinDLL('user32', use_last_error=True)
         self.user.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -45,6 +46,10 @@ class OverlayInput:
                 self._drained.set()
                 self.listener.suppress_event()
             return True
+        if data.flags & 2:
+            return True
+        if self.active and self.on_physical_mouse:
+            self.on_physical_mouse(message, data.pt.x, data.pt.y)
         if message==0x202 and self._dragging:self._dragging=False;self.on_drag_end()
         if self.active and self._dragging and message==0x200:
             self.on_drag_move(data.pt.x,data.pt.y)

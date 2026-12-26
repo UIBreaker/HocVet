@@ -126,6 +126,9 @@ class MacroAction:
     scroll_steps: Optional[int] = None
     double_click: Optional[bool] = None
     click_count: Optional[int] = None  # 1=nhấp 1 lần, 2=nhấp đúp (mặc định HIS), 3=kích hoạt + nhấp đúp
+    scroll_mode: Optional[str] = None  # None/'auto', 'wheel', 'keys', 'scrollbar'
+    scroll_x: Optional[int] = None
+    scroll_y: Optional[int] = None
     on_timeout: Optional[str] = None  # None/'stop_error', 'stop_ok', 'skip_loop'
 
     def to_dict(self) -> Dict[str, Any]:
@@ -158,6 +161,9 @@ class MacroAction:
             scroll_steps=data.get('scroll_steps'),
             double_click=data.get('double_click'),
             click_count=data.get('click_count'),
+            scroll_mode=data.get('scroll_mode'),
+            scroll_x=data.get('scroll_x'),
+            scroll_y=data.get('scroll_y'),
             on_timeout=data.get('on_timeout'),
         )
 
@@ -439,6 +445,14 @@ class _SkipCurrentLoop(Exception):
 
 
 class MacroPlayer:
+    _MODIFIER_KEYS = frozenset(
+        k for k in (
+            getattr(keyboard.Key, name, None)
+            for name in ('ctrl', 'ctrl_l', 'ctrl_r', 'alt', 'alt_l', 'alt_r', 'shift', 'shift_l', 'shift_r', 'cmd', 'cmd_l', 'cmd_r')
+        )
+        if k is not None
+    )
+
     def __init__(self):
         self.mouse_controller = mouse.Controller()
         self.keyboard_controller = keyboard.Controller()
@@ -450,6 +464,7 @@ class MacroPlayer:
         self.on_step: Optional[Callable[[int, int, int, int], None]] = None
         self.on_finished: Optional[Callable[[bool, bool], None]] = None
         self.on_wait: Optional[Callable[[str], None]] = None
+        self.on_pause_changed: Optional[Callable[[bool, int, int, int, int], None]] = None
         self.last_error = ''
         self.protect_mouse = None
         self.protect_keyboard = None
@@ -459,40 +474,272 @@ class MacroPlayer:
         self.current_loop = 1
         self.data_start_row = None
         self._held_buttons = set()
+        self._held_keys = set()
         self._list_state: Dict[int, float] = {}
+        self._list_phase: Dict[int, float] = {}
+        self._list_scroll_method: Dict[int, str] = {}
+        self._list_seen: Dict[int, list] = {}
+        self._list_last_fp: Dict[int, Any] = {}
+        self._list_last_frame: Dict[int, Any] = {}
+
+        # Tự tạm dừng đúng bước khi người dùng di chuyển chuột, tự chạy tiếp khi để yên
+        self.pause_on_mouse_move = True
+        self.smooth_mouse = True
+        self._current_speed = 1.0
+        self._resumed_from_pause = False
+        self.mouse_pause_idle = 1.2
+        self.mouse_pause_threshold = 8
+        self._pause_cond = threading.Condition()
+        self._mouse_paused = False
+        self._last_mouse_activity = 0.0
+        self._mouse_anchor: Optional[tuple[int, int]] = None
+        self._anchor_time = 0.0
+        self._physical_buttons_down = set()
+        self._current_step = (1, 1, 1, 1)
 
     def is_running(self) -> bool:
         return self.is_playing
 
-    def stop(self):
-        """Dừng khẩn cấp ngay lập tức."""
-        if not self.is_playing:
-            return
-        self._abort_event.set()
-        play_sound("emergency_stop")
-        self._release_all_modifiers()
+    @property
+    def is_paused(self) -> bool:
+        with self._pause_cond:
+            return self._mouse_paused
 
-    def _release_all_modifiers(self):
+    def _read_cursor_pos(self) -> Optional[tuple[int, int]]:
         try:
-            for btn in (mouse.Button.left, mouse.Button.right, mouse.Button.middle):
-                self.mouse_controller.release(btn)
+            pos = self.mouse_controller.position
+            if isinstance(pos, (tuple, list)) and len(pos) == 2:
+                return (int(pos[0]), int(pos[1]))
         except Exception:
             pass
+        return None
 
+    def _set_mouse_position(self, x: int, y: int):
+        with self._pause_cond:
+            self._mouse_anchor = (int(x), int(y))
+            self._anchor_time = time.monotonic()
+        self.mouse_controller.position = (x, y)
+
+    def _move_mouse_smooth(self, x: int, y: int) -> bool:
+        """Di chuyển chuột siêu mượt 120Hz+ theo thời gian thực (quintic smootherstep + cung nhẹ tự nhiên)."""
+        tx, ty = int(x), int(y)
+        if not self.smooth_mouse:
+            self._set_mouse_position(tx, ty)
+            return self._abort_event.is_set()
+        start = self._read_cursor_pos()
+        if start is None:
+            self._set_mouse_position(tx, ty)
+            return self._abort_event.is_set()
+        sx, sy = start
+        dx, dy = tx - sx, ty - sy
+        dist = math.hypot(dx, dy)
+        if dist < 3:
+            self._set_mouse_position(tx, ty)
+            return self._abort_event.is_set()
+
+        base_dur = min(0.38, max(0.09, 0.07 + dist / 3200.0))
+        duration = base_dur / max(1.0, self._current_speed ** 0.55)
+        # Cung cong nhẹ tự nhiên cho quãng đường dài (tránh cảm giác kéo thẳng cứng nhắc)
+        arc_amp = min(12.0, dist * 0.022) if dist >= 90 else 0.0
+        nx_perp, ny_perp = (-dy / dist, dx / dist) if arc_amp else (0.0, 0.0)
+        frame_dt = 0.007  # ~140Hz khi kết hợp timeBeginPeriod(1)
+
+        move_start = time.perf_counter()
+        last_pt = (sx, sy)
+        while True:
+            elapsed = time.perf_counter() - move_start
+            remaining = duration - elapsed
+            if remaining <= 0.001:
+                break
+            if self._wait(min(frame_dt, remaining)):
+                return True
+            if self._resumed_from_pause:
+                self._resumed_from_pause = False
+                return self._move_mouse_smooth(tx, ty)
+            t = min(1.0, (time.perf_counter() - move_start) / duration)
+            # Quintic smootherstep: gia tốc đầu & cuối = 0, trượt êm không giật khựng
+            eased = t * t * t * (t * (6.0 * t - 15.0) + 10.0)
+            arc = math.sin(math.pi * t) * arc_amp
+            px = round(sx + dx * eased + nx_perp * arc)
+            py = round(sy + dy * eased + ny_perp * arc)
+            if (px, py) != last_pt:
+                self._set_mouse_position(px, py)
+                last_pt = (px, py)
+        if last_pt != (tx, ty):
+            self._set_mouse_position(tx, ty)
+        return self._abort_event.is_set()
+
+    def notify_user_mouse(self, message: int, x: int, y: int):
+        """Nhận sự kiện chuột vật lý từ hook (chạy siêu nhẹ, không chặn luồng hook)."""
+        if not self.pause_on_mouse_move or not self.is_playing or self._abort_event.is_set():
+            return
+        now = time.monotonic()
+        with self._pause_cond:
+            if message in (0x201, 0x204, 0x207, 0x20B):
+                self._physical_buttons_down.add(message)
+                self._mouse_paused = True
+                self._last_mouse_activity = now
+                self._mouse_anchor = (x, y)
+                self._anchor_time = now
+                self._pause_cond.notify_all()
+                return
+            if message in (0x202, 0x205, 0x208, 0x20C):
+                self._physical_buttons_down.discard(message - 1)
+                if self._mouse_paused:
+                    self._last_mouse_activity = now
+                    self._mouse_anchor = (x, y)
+                    self._anchor_time = now
+                    self._pause_cond.notify_all()
+                return
+            if message in (0x20A, 0x20E):
+                self._mouse_paused = True
+                self._last_mouse_activity = now
+                self._mouse_anchor = (x, y)
+                self._anchor_time = now
+                self._pause_cond.notify_all()
+                return
+            if message != 0x200:
+                return
+
+            if self._mouse_paused:
+                if self._mouse_anchor is None or math.hypot(x - self._mouse_anchor[0], y - self._mouse_anchor[1]) >= 2:
+                    self._last_mouse_activity = now
+                    self._mouse_anchor = (x, y)
+                    self._anchor_time = now
+                    self._pause_cond.notify_all()
+                return
+
+            if self._mouse_anchor is None:
+                self._mouse_anchor = (x, y)
+                self._anchor_time = now
+                return
+
+            dist = math.hypot(x - self._mouse_anchor[0], y - self._mouse_anchor[1])
+            if dist >= self.mouse_pause_threshold:
+                self._mouse_paused = True
+                self._last_mouse_activity = now
+                self._mouse_anchor = (x, y)
+                self._anchor_time = now
+                self._pause_cond.notify_all()
+            elif (now - self._anchor_time) > 0.35:
+                # Bỏ qua rung cảm biến 1-2px rời rạc theo thời gian.
+                self._mouse_anchor = (x, y)
+                self._anchor_time = now
+
+    def _release_for_pause(self):
         for button in tuple(self._held_buttons):
             try:
                 self.mouse_controller.release(button)
             except Exception:
                 pass
             self._held_buttons.discard(button)
-        modifier_keys = [
-            keyboard.Key.ctrl_l, keyboard.Key.ctrl_r,
-            keyboard.Key.alt_l, keyboard.Key.alt_r,
-            keyboard.Key.shift_l, keyboard.Key.shift_r,
-        ]
-        for k in modifier_keys:
+        paused_modifiers = []
+        for key in tuple(self._held_keys):
+            if key in self._MODIFIER_KEYS:
+                paused_modifiers.append(key)
             try:
-                self.keyboard_controller.release(k)
+                self.keyboard_controller.release(key)
+            except Exception:
+                pass
+            self._held_keys.discard(key)
+        return paused_modifiers
+
+    def _wait_if_paused(self, resume_wait_msg: Optional[str] = None) -> bool:
+        if self._abort_event.is_set():
+            return True
+        with self._pause_cond:
+            if not self._mouse_paused:
+                return False
+
+        paused_modifiers = self._release_for_pause()
+        step_info = self._current_step
+        play_sound("tick")
+        if self.on_pause_changed:
+            self.on_pause_changed(True, *step_info)
+
+        aborted = False
+        try:
+            with self._pause_cond:
+                while self._mouse_paused and not self._abort_event.is_set():
+                    if self._physical_buttons_down:
+                        self._pause_cond.wait(timeout=0.1)
+                        continue
+                    remaining = self.mouse_pause_idle - (time.monotonic() - self._last_mouse_activity)
+                    if remaining <= 0:
+                        self._mouse_paused = False
+                        pos = self._read_cursor_pos()
+                        if pos is not None:
+                            self._mouse_anchor = pos
+                        self._anchor_time = time.monotonic()
+                        break
+                    self._pause_cond.wait(timeout=remaining)
+                aborted = self._abort_event.is_set()
+        finally:
+            if not aborted:
+                self._resumed_from_pause = True
+                for mod in paused_modifiers:
+                    try:
+                        self.keyboard_controller.press(mod)
+                        self._held_keys.add(mod)
+                    except Exception:
+                        pass
+                play_sound("tick")
+                if self.on_pause_changed:
+                    self.on_pause_changed(False, *step_info)
+                if resume_wait_msg and self.on_wait:
+                    self.on_wait(resume_wait_msg)
+        return aborted
+
+    def _wait(self, seconds: float, resume_wait_msg: Optional[str] = None) -> bool:
+        if self._wait_if_paused(resume_wait_msg=resume_wait_msg):
+            return True
+        remaining = seconds
+        while remaining > 0:
+            if self._abort_event.is_set():
+                return True
+            started = time.monotonic()
+            with self._pause_cond:
+                if not self._mouse_paused and not self._abort_event.is_set():
+                    self._pause_cond.wait(timeout=remaining)
+                aborted = self._abort_event.is_set()
+                paused = self._mouse_paused
+            if aborted:
+                return True
+            remaining -= time.monotonic() - started
+            if paused and self._wait_if_paused(resume_wait_msg=resume_wait_msg):
+                return True
+        return self._wait_if_paused(resume_wait_msg=resume_wait_msg)
+
+    def stop(self):
+        """Dừng khẩn cấp ngay lập tức."""
+        if not self.is_playing:
+            return
+        self._abort_event.set()
+        with self._pause_cond:
+            self._mouse_paused = False
+            self._physical_buttons_down.clear()
+            self._pause_cond.notify_all()
+        play_sound("emergency_stop")
+        self._release_all_modifiers()
+
+    def _release_all_modifiers(self):
+        # Chỉ nhả đúng nút chuột/phím mà chính kịch bản đang giữ; gửi RIGHTUP/ALTUP thừa sẽ mở menu chuột phải ở trình duyệt.
+        while True:
+            try:
+                button = self._held_buttons.pop()
+            except KeyError:
+                break
+            try:
+                self.mouse_controller.release(button)
+            except Exception:
+                pass
+        while True:
+            try:
+                key = self._held_keys.pop()
+            except KeyError:
+                break
+            try:
+                self.keyboard_controller.release(key)
             except Exception:
                 pass
 
@@ -525,11 +772,32 @@ class MacroPlayer:
     ):
         total_steps = len(actions)
         speed = max(1.0, min(10.0, speed))
+        self._current_speed = speed
+        self._resumed_from_pause = False
         current_loop = 1
         aborted = False
         self._list_state = {}
+        self._list_phase = {}
+        self._list_scroll_method = {}
+        self._list_seen = {}
+        self._list_last_fp = {}
+        self._list_last_frame = {}
+        self._held_keys.clear()
+        self._current_step = (1, max(1, total_steps), 1, loop_count)
+        with self._pause_cond:
+            self._mouse_paused = False
+            self._last_mouse_activity = 0.0
+            self._physical_buttons_down.clear()
+            self._mouse_anchor = self._read_cursor_pos()
+            self._anchor_time = time.monotonic()
 
         play_sound("start_play")
+        hi_res_timer = False
+        if sys.platform == "win32":
+            try:
+                hi_res_timer = (ctypes.windll.winmm.timeBeginPeriod(1) == 0)
+            except Exception:
+                hi_res_timer = False
 
         try:
             while not self._abort_event.is_set():
@@ -540,11 +808,15 @@ class MacroPlayer:
                             aborted = True
                             break
 
+                        self._current_step = (idx, total_steps, current_loop, loop_count)
                         actual_delay = action.delay / speed
                         if actual_delay > 0:
-                            if self._abort_event.wait(actual_delay):
+                            if self._wait(actual_delay):
                                 aborted = True
                                 break
+                        elif self._wait_if_paused():
+                            aborted = True
+                            break
 
                         if self.on_step:
                             self.on_step(idx, total_steps, current_loop, loop_count)
@@ -564,8 +836,9 @@ class MacroPlayer:
                     break
 
                 current_loop += 1
+                self._current_step = (1, max(1, total_steps), current_loop, loop_count)
                 if loop_delay > 0:
-                    if self._abort_event.wait(loop_delay):
+                    if self._wait(loop_delay):
                         aborted = True
                         break
 
@@ -574,6 +847,14 @@ class MacroPlayer:
             print(f"Lỗi khi thực hiện thao tác: {ex}", file=sys.stderr)
             aborted = True
         finally:
+            if hi_res_timer:
+                try:
+                    ctypes.windll.winmm.timeEndPeriod(1)
+                except Exception:
+                    pass
+            with self._pause_cond:
+                self._mouse_paused = False
+                self._physical_buttons_down.clear()
             self._release_all_modifiers()
             if self.on_input_finished:
                 try:
@@ -583,6 +864,8 @@ class MacroPlayer:
                     aborted = True
             self.field_reader = None
             self.is_playing = False
+            if self._abort_event.is_set():
+                aborted = True
             if not aborted:
                 play_sound("stop_play")
             if self.on_finished:
@@ -590,7 +873,17 @@ class MacroPlayer:
 
     def _execute_list_next(self, action: MacroAction, action_index: int):
         from PIL import ImageGrab
-        from conditions import image_matches, is_row_blank, measure_vertical_scroll
+        from conditions import (
+            band_unchanged_outside,
+            detect_row_phase,
+            has_row_data,
+            image_matches,
+            measure_vertical_scroll,
+            measure_vertical_scroll_signed,
+            row_fingerprint,
+            row_fingerprint_matches,
+            row_prefix_matches,
+        )
 
         x, y, width, height = action.x, action.y, action.width, action.height
         row_h = float(action.row_height)
@@ -605,64 +898,302 @@ class MacroPlayer:
         def grab():
             return ImageGrab.grab(bbox=bbox, all_screens=True)
 
-        def scroll_and_settle():
-            mid_y = y + height // 2
-            check_point(click_x, mid_y)
-            self.mouse_controller.position = (click_x, mid_y)
-            before = grab()
-            self.mouse_controller.scroll(0, scroll_dy)
+        def firm_tap(px, py, hold_sec=0.05):
+            check_point(px, py)
+            if self._move_mouse_smooth(px, py):
+                return True
+            if self._abort_event.wait(0.03):
+                return True
+            self.mouse_controller.press(mouse.Button.left)
+            self._held_buttons.add(mouse.Button.left)
+            try:
+                return self._abort_event.wait(hold_sec)
+            finally:
+                self.mouse_controller.release(mouse.Button.left)
+                self._held_buttons.discard(mouse.Button.left)
+
+        def wait_settle(before):
             if self._abort_event.wait(0.12):
-                return before, before
+                return before
             # Đợi hiệu ứng cuộn mượt dừng hẳn (2 khung liên tiếp khớp nhau, tối đa ~0.5s).
             prev = grab()
             for _ in range(7):
                 if self._abort_event.wait(0.06):
-                    return before, prev
+                    return prev
                 curr = grab()
                 if image_matches(prev, curr, 0.002):
-                    return before, curr
+                    return curr
                 prev = curr
-            return before, prev
+            return prev
+
+        def try_scroll_method(method, cur_last_y, already_focused=False):
+            mid_y = y + height // 2
+            focus_y = y + round(max(row_h * 0.5, min(height - 6, cur_last_y)))
+            if method == 'wheel':
+                check_point(click_x, mid_y)
+                if self._move_mouse_smooth(click_x, mid_y):
+                    return None, None, 0, already_focused
+                if self._abort_event.wait(0.04):
+                    return None, None, 0, already_focused
+                before = grab()
+                self.mouse_controller.scroll(0, scroll_dy)
+                after = wait_settle(before)
+                return before, after, measure_vertical_scroll(before, after), already_focused
+
+            if method == 'focus_wheel':
+                # Kích hoạt lại popup/lưới bị mất focus (bấm nhẹ 1 lần vào chính dòng cuối vừa xử lý) rồi cuộn.
+                if not already_focused:
+                    if firm_tap(click_x, focus_y, 0.045):
+                        return None, None, 0, False
+                    if self._abort_event.wait(0.07):
+                        return None, None, 0, True
+                    already_focused = True
+                check_point(click_x, mid_y)
+                if self._move_mouse_smooth(click_x, mid_y):
+                    return None, None, 0, already_focused
+                if self._abort_event.wait(0.03):
+                    return None, None, 0, already_focused
+                before = grab()
+                strong_dy = scroll_dy if abs(scroll_dy) >= 2 else -2
+                self.mouse_controller.scroll(0, strong_dy)
+                after = wait_settle(before)
+                return before, after, measure_vertical_scroll(before, after), already_focused
+
+            if method == 'keys':
+                # Dự phòng cho lưới HIS (DevExpress/WinForms) từ chối WM_MOUSEWHEEL: giữ focus + phím ↓.
+                if not already_focused:
+                    if firm_tap(click_x, focus_y, 0.045):
+                        return None, None, 0, False
+                    if self._abort_event.wait(0.07):
+                        return None, None, 0, True
+                    already_focused = True
+                if self.protect_keyboard and self.protect_keyboard():
+                    raise RuntimeError('Học Vẹt đang nhận bàn phím. Đã dừng để bảo vệ bảng điều khiển; chọn lại cửa sổ công việc rồi chạy.')
+                before = grab()
+                visible_rows = max(3, int(height // row_h))
+                down_presses = max(3, min(visible_rows - 2, abs(scroll_dy) * 3 + 1))
+                for _ in range(down_presses):
+                    if self._abort_event.is_set():
+                        return None, None, 0, already_focused
+                    self.keyboard_controller.press(keyboard.Key.down)
+                    try:
+                        if self._abort_event.wait(0.025):
+                            return None, None, 0, already_focused
+                    finally:
+                        self.keyboard_controller.release(keyboard.Key.down)
+                    if self._abort_event.wait(0.03):
+                        return None, None, 0, already_focused
+                after = wait_settle(before)
+                return before, after, measure_vertical_scroll(before, after), already_focused
+
+            if method == 'scrollbar':
+                if action.scroll_x is None or action.scroll_y is None:
+                    raise RuntimeError('Thiếu tọa độ nút mũi tên ▼ trên thanh cuộn. Hãy sửa bước Danh sách tự chạy để chọn lại.')
+                before = grab()
+                visible_rows = max(3, int(height // row_h))
+                taps = max(3, min(visible_rows - 2, abs(scroll_dy) * 3))
+                for _ in range(taps):
+                    if firm_tap(action.scroll_x, action.scroll_y, 0.045):
+                        return None, None, 0, already_focused
+                    if self._abort_event.wait(0.04):
+                        return None, None, 0, already_focused
+                after = wait_settle(before)
+                return before, after, measure_vertical_scroll(before, after), already_focused
+
+            return None, None, 0, already_focused
+
+        def scroll_and_measure(cur_last_y):
+            mode = action.scroll_mode or 'auto'
+            if mode in ('wheel', 'keys', 'scrollbar'):
+                methods = [mode]
+            else:
+                # Khi đã xác nhận được phương thức cuộn hoạt động, giữ đúng phương thức đó để lúc chạm đáy không bấm thừa vào dòng cũ.
+                preferred = self._list_scroll_method.get(action_index)
+                methods = [preferred] if preferred in ('wheel', 'focus_wheel', 'keys') else ['wheel', 'focus_wheel', 'keys']
+            last_after = None
+            focused = False
+            for method in methods:
+                if self._wait_if_paused():
+                    return None, 0
+                before, after, shift, focused = try_scroll_method(method, cur_last_y, focused)
+                if self._abort_event.is_set():
+                    return None, 0
+                last_after = after
+                if shift != 0:
+                    if mode == 'auto' and shift > 0:
+                        self._list_scroll_method[action_index] = method
+                    return after, shift
+            return last_after, 0
 
         last_y = self._list_state.get(action_index)
         if last_y is None:
-            next_y = row_h * 0.5
-            frame = grab()
+            seen = self._list_seen[action_index] = []
+            phase = self._list_phase[action_index] = 0.0
+            last_fp = None
+            prev_frame = None
         else:
-            next_y = last_y + row_h
-            frame = None
-            if next_y + row_h * 0.4 > height:
-                # Chạm mép dưới khung nhìn: cuộn xuống và đo chính xác số pixel đã trượt.
-                for _ in range(4):
-                    before, after = scroll_and_settle()
-                    if self._abort_event.is_set():
-                        return
-                    shift = measure_vertical_scroll(before, after)
-                    if shift == 0:
-                        # Đã chạm đáy thanh cuộn: vẫn bấm nếu tâm dòng cuối còn nằm trong khung.
-                        frame = after
-                        break
-                    if shift < 0:
-                        raise RuntimeError('Danh sách cuộn quá nhanh vượt khung nhìn; hãy giảm số nấc cuộn hoặc kéo vùng danh sách cao hơn.')
-                    last_y -= shift
-                    next_y = last_y + row_h
-                    frame = after
-                    if next_y + row_h * 0.4 <= height:
-                        break
-                if next_y > height - 4:
-                    raise _StopPlaybackClean()
-                if next_y < 0:
-                    raise RuntimeError('Không khớp được vị trí dòng sau khi cuộn; hãy giảm số nấc cuộn.')
-            if frame is None:
-                frame = grab()
+            seen = self._list_seen.setdefault(action_index, [])
+            phase = self._list_phase.get(action_index, 0.0)
+            last_fp = self._list_last_fp.get(action_index)
+            prev_frame = self._list_last_frame.get(action_index)
 
-        if next_y > height - 4 or is_row_blank(frame, next_y - row_h * 0.5, min(height, next_y + row_h * 0.5)):
+        def normalize_phase(p):
+            p = p % row_h
+            return 0.0 if (p < 0.75 or row_h - p < 0.75) else p
+
+        def row_bounds(cy):
+            return (cy - row_h * 0.5, min(height, cy + row_h * 0.5))
+
+        def is_seen(fp):
+            if fp is None:
+                return False
+            for old in reversed(seen):
+                if row_fingerprint_matches(fp, old):
+                    return True
+            return False
+
+        def is_seen_or_prefix(fp):
+            if fp is None:
+                return False
+            for old in reversed(seen):
+                if row_fingerprint_matches(fp, old) or row_prefix_matches(fp, old):
+                    return True
+            return False
+
+        def remember(fp):
+            if fp is not None and not is_seen(fp):
+                seen.append(fp)
+
+        def scan_frame(img, start_y, allow_partial_bottom=False, match_prefix=False):
+            cy = start_y
+            saw_seen = False
+            checker = is_seen_or_prefix if match_prefix else is_seen
+            while cy <= height - 4:
+                top, bot = row_bounds(cy)
+                if not allow_partial_bottom and cy + row_h * 0.35 > height:
+                    break
+                if bot - top < min(12, row_h * 0.5):
+                    break
+                if not has_row_data(img, top, bot):
+                    return None, None, 'empty', saw_seen
+                fp = row_fingerprint(img, top, bot)
+                if checker(fp):
+                    saw_seen = True
+                    cy += row_h
+                    continue
+                return cy, fp, 'found', saw_seen
+            return None, None, 'need_scroll', saw_seen
+
+        self._resumed_from_pause = False
+        frame = grab()
+        prev_y = last_y
+        delta_y = 0
+        if prev_frame is not None:
+            # Nếu mọi phần ngoài dòng vừa xử lý vẫn đứng yên thì không hề có cuộn ngoài (nhanh O(1)).
+            same_slot_only = (
+                prev_y is not None
+                and row_h * 0.3 <= prev_y <= height - 4
+                and band_unchanged_outside(prev_frame, frame, *row_bounds(prev_y))
+            )
+            if same_slot_only:
+                delta_y = 0
+            else:
+                delta_y = measure_vertical_scroll_signed(prev_frame, frame)
+                if delta_y is not None and delta_y != 0:
+                    # Đồng bộ ngay độ dịch pha khi người dùng tự cuộn tay trong lúc tạm dừng hoặc HIS tự nhảy cuộn.
+                    phase = normalize_phase(phase - delta_y)
+                    if prev_y is not None:
+                        prev_y = prev_y - delta_y
+        else:
+            same_slot_only = False
+
+        # Nếu dòng vừa xử lý ở vòng trước đổi màu/trạng thái (Chưa TT -> Đã TT) hoặc đổi in đậm -> chữ thường tại chỗ,
+        # ghi nhận luôn bản mới vào danh sách đã tương tác (chỉ khi dòng không bị xóa/dồn).
+        if prev_y is not None and last_fp is not None and delta_y == 0 and row_h * 0.3 <= prev_y <= height - 4:
+            if has_row_data(frame, *row_bounds(prev_y)):
+                updated_fp = row_fingerprint(frame, *row_bounds(prev_y))
+                if updated_fp is not None and not is_seen(updated_fp):
+                    if same_slot_only or row_prefix_matches(last_fp, updated_fp):
+                        remember(updated_fp)
+
+        # Luôn quét toàn khung nhìn theo lưới dòng: bỏ qua mọi dòng đã tương tác, chọn dòng chưa tương tác đầu tiên.
+        start_y = phase + row_h * 0.5
+        next_y, next_fp, status, saw_seen = scan_frame(frame, start_y, match_prefix=True)
+        # Bất cứ khi nào đã có dòng tương tác mà khung hiện tại không khớp dòng nào ở phase cũ (VD: người dùng cuộn tay khi phase=0
+        # hoặc HIS nhảy trang), luôn tự dò lại đúng phase biên dòng trực tiếp từ ảnh trước khi quyết định bấm.
+        if seen and not saw_seen:
+            candidates = []
+            if phase > 0.75:
+                candidates.append(0.0)
+            det_phase = normalize_phase(detect_row_phase(frame, row_h))
+            if all(abs(det_phase - c) > 0.5 for c in candidates + [phase]):
+                candidates.append(det_phase)
+            matched_alt = False
+            for cand in candidates:
+                alt_y, alt_fp, alt_status, alt_saw = scan_frame(frame, cand + row_h * 0.5, match_prefix=True)
+                if alt_saw:
+                    phase = cand
+                    next_y, next_fp, status = alt_y, alt_fp, alt_status
+                    matched_alt = True
+                    break
+            if not matched_alt and delta_y is None:
+                phase = det_phase
+                next_y, next_fp, status, _ = scan_frame(frame, phase + row_h * 0.5, match_prefix=True)
+        if status == 'empty':
             raise _StopPlaybackClean()
+        if status == 'need_scroll':
+            if last_y is None:
+                raise _StopPlaybackClean()
+            cur_last_y = prev_y if (prev_y is not None and row_h * 0.3 <= prev_y <= height - 4) else max(row_h * 0.5, height - row_h * 0.5)
+            for _ in range(6):
+                after, shift = scroll_and_measure(cur_last_y)
+                if self._abort_event.is_set():
+                    return
+                if shift == 0:
+                    frame = after if after is not None else grab()
+                    next_y, next_fp, status, _ = scan_frame(frame, phase + row_h * 0.5, allow_partial_bottom=True, match_prefix=True)
+                    if status == 'found':
+                        break
+                    raise _StopPlaybackClean()
+                if shift < 0:
+                    frame = after
+                    phase = normalize_phase(detect_row_phase(frame, row_h))
+                    prev_y = None
+                    next_y, next_fp, status, saw_seen = scan_frame(frame, phase + row_h * 0.5, match_prefix=True)
+                    if not saw_seen:
+                        raise RuntimeError('Danh sách cuộn quá nhanh vượt khung nhìn; hãy giảm số nấc cuộn hoặc kéo vùng danh sách cao hơn.')
+                    if status == 'found':
+                        break
+                    if status == 'empty':
+                        raise _StopPlaybackClean()
+                    cur_last_y = max(row_h * 0.5, height - row_h * 0.5)
+                    continue
+                phase = normalize_phase(phase - shift)
+                cur_last_y = max(row_h * 0.5, cur_last_y - shift)
+                if prev_y is not None:
+                    prev_y = prev_y - shift
+                frame = after
+                next_y, next_fp, status, _ = scan_frame(frame, phase + row_h * 0.5, match_prefix=True)
+                if status == 'found':
+                    break
+                if status == 'empty':
+                    raise _StopPlaybackClean()
+            else:
+                raise _StopPlaybackClean()
 
+        if self._wait_if_paused():
+            return
+        if self._resumed_from_pause:
+            # Người dùng vừa tạm dừng bằng chuột ngay trước lúc bấm (có thể đã tự cuộn danh sách) -> quét lại trên khung hình mới.
+            self._resumed_from_pause = False
+            self._list_phase[action_index] = phase
+            self._list_last_frame[action_index] = frame
+            return self._execute_list_next(action, action_index)
         click_y = y + round(next_y)
         check_point(click_x, click_y)
-        # Di chuyển chuột, đợi hệ thống nhận đúng vị trí rồi bấm dứt khoát (mặc định nhấp đúp 2 lần cho HIS).
-        self.mouse_controller.position = (click_x, click_y)
+        # Di chuyển chuột mượt tới dòng mới, đợi hệ thống nhận đúng vị trí rồi bấm dứt khoát (mặc định nhấp đúp 2 lần cho HIS).
+        if self._move_mouse_smooth(click_x, click_y):
+            return
         if self._abort_event.wait(0.04):
             return
         if action.click_count in (1, 2, 3):
@@ -670,7 +1201,7 @@ class MacroPlayer:
         else:
             clicks = 1 if action.double_click is False else 2
 
-        def firm_tap(hold_sec):
+        def firm_hold(hold_sec):
             self.mouse_controller.press(mouse.Button.left)
             self._held_buttons.add(mouse.Button.left)
             try:
@@ -680,35 +1211,51 @@ class MacroPlayer:
                 self._held_buttons.discard(mouse.Button.left)
 
         if clicks == 1:
-            if firm_tap(0.06):
+            if firm_hold(0.06):
                 return
             if self._abort_event.wait(0.18):
                 return
         elif clicks == 2:
             # Nhấp đúp đúng nhịp Windows (down->down ~120ms < 500ms) để HIS WinForms/DevExpress nạp dữ liệu dòng.
-            if firm_tap(0.055):
+            if firm_hold(0.055):
                 return
             if self._abort_event.wait(0.065):
                 return
-            if firm_tap(0.055):
+            if firm_hold(0.055):
                 return
             if self._abort_event.wait(0.28):
                 return
         else:
             # Kích hoạt popup đang mất focus (1 lần) -> chờ 110ms -> nhấp đúp dứt khoát nạp dữ liệu.
-            if firm_tap(0.05):
+            if firm_hold(0.05):
                 return
             if self._abort_event.wait(0.11):
                 return
-            if firm_tap(0.055):
+            if firm_hold(0.055):
                 return
             if self._abort_event.wait(0.065):
                 return
-            if firm_tap(0.055):
+            if firm_hold(0.055):
                 return
             if self._abort_event.wait(0.28):
                 return
+        # Ghi nhận dấu vân tay trước và sau khi chọn, ĐỒNG THỜI chụp lại dòng vừa mất chọn (prev_y: chữ in đậm -> chữ thường)
+        # để không bao giờ bấm lặp lại dòng 1 đã chọn sẵn như lỗi ĐIỂU LEM trên HIS.
+        remember(next_fp)
+        post_frame = grab()
+        remember(row_fingerprint(post_frame, *row_bounds(next_y)))
+        if (
+            prev_y is not None
+            and abs(prev_y - next_y) >= row_h * 0.5
+            and row_h * 0.3 <= prev_y <= height - 4
+            and has_row_data(post_frame, *row_bounds(prev_y))
+            and measure_vertical_scroll_signed(frame, post_frame) == 0
+        ):
+            remember(row_fingerprint(post_frame, *row_bounds(prev_y)))
         self._list_state[action_index] = next_y
+        self._list_phase[action_index] = phase
+        self._list_last_fp[action_index] = next_fp
+        self._list_last_frame[action_index] = post_frame
 
     def _execute_action(self, action: MacroAction, action_index: int = 0):
         act_type = action.action_type
@@ -740,25 +1287,34 @@ class MacroPlayer:
                 raise ValueError('Thời gian chờ phải từ 0 đến 3600 giây.')
             check = condition_check(action)
             label = action.window_title if act_type == 'wait_window' else f'ảnh tại ({action.x}, {action.y})'
+            wait_msg = f'ĐANG CHỜ: {label} (tối đa {action.timeout:g}s)'
             if self.on_wait:
-                self.on_wait(f'ĐANG CHỜ: {label} (tối đa {action.timeout:g}s)')
-            deadline = time.monotonic() + action.timeout
+                self.on_wait(wait_msg)
+            remaining = action.timeout
             while not self._abort_event.is_set():
-                if check():
+                if self._wait_if_paused(resume_wait_msg=wait_msg):
                     return
-                remaining = deadline - time.monotonic()
+                started = time.monotonic()
+                if check():
+                    if self._wait_if_paused(resume_wait_msg=wait_msg):
+                        return
+                    return
+                remaining -= time.monotonic() - started
                 if remaining <= 0:
                     if action.on_timeout == 'stop_ok':
                         raise _StopPlaybackClean()
                     if action.on_timeout == 'skip_loop':
                         raise _SkipCurrentLoop()
                     raise TimeoutError(f'Hết {action.timeout:g}s chờ {label}. Kịch bản đã dừng trước bước tiếp theo.')
-                if self._abort_event.wait(min(0.2, remaining)):
+                step_wait = min(0.2, remaining)
+                if self._wait(step_wait, resume_wait_msg=wait_msg):
                     return
+                remaining -= step_wait
 
         elif act_type == "mouse_click":
             if action.x is not None and action.y is not None:
-                self.mouse_controller.position = (action.x, action.y)
+                if self._move_mouse_smooth(action.x, action.y):
+                    return
             btn = str_to_button(action.button or "left")
             if action.pressed:
                 self.mouse_controller.press(btn)
@@ -769,11 +1325,12 @@ class MacroPlayer:
 
         elif act_type == "mouse_move":
             if action.x is not None and action.y is not None:
-                self.mouse_controller.position = (action.x, action.y)
+                self._move_mouse_smooth(action.x, action.y)
 
         elif act_type == "mouse_scroll":
             if action.x is not None and action.y is not None:
-                self.mouse_controller.position = (action.x, action.y)
+                if self._move_mouse_smooth(action.x, action.y):
+                    return
             dx = action.dx or 0
             dy = action.dy or 0
             self.mouse_controller.scroll(dx, dy)
@@ -783,12 +1340,14 @@ class MacroPlayer:
                 k = str_to_key(action.key)
                 if k is not None:
                     self.keyboard_controller.press(k)
+                    self._held_keys.add(k)
 
         elif act_type == "key_release":
             if action.key:
                 k = str_to_key(action.key)
                 if k is not None:
                     self.keyboard_controller.release(k)
+                    self._held_keys.discard(k)
 
 
 # ==========================================
@@ -887,6 +1446,10 @@ class MacroStorage:
                     raise ValueError('Tùy chọn nhấp đúp không hợp lệ.')
                 if action.click_count is not None and (type(action.click_count) is not int or action.click_count not in (1, 2, 3)):
                     raise ValueError('Số lần bấm chọn dòng phải là 1, 2 hoặc 3.')
+                if action.scroll_mode not in (None, 'auto', 'wheel', 'keys', 'scrollbar'):
+                    raise ValueError('Chế độ cuộn danh sách không hợp lệ.')
+                if action.scroll_mode == 'scrollbar' and not all(isinstance(v, int) for v in (action.scroll_x, action.scroll_y)):
+                    raise ValueError('Hãy chọn vị trí nút mũi tên ▼ trên thanh cuộn trước khi lưu.')
             if action.action_type == 'wait_window' and not (action.window_title or '').strip():
                 raise ValueError('Thiếu tên cửa sổ cần chờ.')
             if action.action_type == 'wait_image':
@@ -1043,8 +1606,11 @@ class MacroManager:
         self.on_record_toggle = None
         self.on_record_stopped = None
         self.on_panic = None
+        self.has_pending_activity = None
         self.shortcuts_suspended = False
         self.external_busy = False
+        self._panic_spec = (None, frozenset())
+        self._swallowed_panic_vk = None
         self.prepare_field_data = None
         self.button_hotkey_scopes = {name: 'global' if name in ('show', 'stop_record') else 'app'
                                      for name in self.button_hotkeys if SHORTCUT_ACTIONS[name][2] != 'dialog'}
@@ -1055,6 +1621,9 @@ class MacroManager:
         self.script_activation = 'mouse'
         self.animations_enabled = True
         self.sounds_enabled = True
+        self.pause_on_mouse_move = True
+        self.list_next_installed = False
+        self.wait_window_installed = False
 
         # Global HotKeys Listener
         self._global_hotkeys: Optional[keyboard.GlobalHotKeys] = None
@@ -1148,6 +1717,10 @@ class MacroManager:
             self.minimize_to_tray_on_close = settings.get("minimize_to_tray_on_close", True)
             self.animations_enabled = bool(settings.get("animations_enabled", True))
             self.sounds_enabled = bool(settings.get("sounds_enabled", True))
+            self.pause_on_mouse_move = bool(settings.get("pause_on_mouse_move", True))
+            self.list_next_installed = bool(settings.get("list_next_installed", False))
+            self.wait_window_installed = bool(settings.get("wait_window_installed", False))
+            self.player.pause_on_mouse_move = self.pause_on_mouse_move
             import sound_fx
             sound_fx.set_enabled(self.sounds_enabled)
             activation = settings.get('script_activation', 'mouse')
@@ -1169,6 +1742,9 @@ class MacroManager:
             "button_hotkey_scopes": self.button_hotkey_scopes,
             "animations_enabled": self.animations_enabled,
             "sounds_enabled": self.sounds_enabled,
+            "pause_on_mouse_move": self.pause_on_mouse_move,
+            "list_next_installed": self.list_next_installed,
+            "wait_window_installed": self.wait_window_installed,
         }
         MacroStorage.save_library(self.profiles, self.library_path, settings=settings)
 
@@ -1181,6 +1757,53 @@ class MacroManager:
     # ------------------------------------------
     # QUẢN LÝ HOTKEYS TOÀN CỤC (GLOBAL HOTKEYS)
     # ------------------------------------------
+    @staticmethod
+    def _parse_panic_spec(hotkey_text: str):
+        try:
+            parts = hotkey_identities(hotkey_text)
+        except Exception:
+            return None, frozenset()
+        mods = frozenset(p for p in parts if isinstance(p, str))
+        main = next((p for p in parts if isinstance(p, int)), None)
+        return main, mods
+
+    @staticmethod
+    def _modifier_pressed(name: str) -> bool:
+        user = ctypes.windll.user32
+        vks = {'ctrl': (0x11,), 'alt': (0x12,), 'shift': (0x10,), 'cmd': (0x5B, 0x5C)}.get(name, ())
+        return any(bool(user.GetAsyncKeyState(vk) & 0x8000) for vk in vks)
+
+    def is_panic_active(self) -> bool:
+        return (
+            self.state != self.STATE_IDLE
+            or self.external_busy
+            or self.player.is_running()
+            or bool(self.has_pending_activity and self.has_pending_activity())
+        )
+
+    def _filter_global_hotkey_event(self, msg, data):
+        if not MacroRecorder._filter_keyboard_event(msg, data):
+            return False
+        raw_vk = getattr(data, 'vkCode', None)
+        if raw_vk is None:
+            return True
+        vk = ord('0') + raw_vk - 96 if 96 <= raw_vk <= 105 else raw_vk
+        if self._swallowed_panic_vk is not None and vk == self._swallowed_panic_vk:
+            if msg in (0x101, 0x105):
+                self._swallowed_panic_vk = None
+            if self._global_hotkeys:
+                self._global_hotkeys.suppress_event()
+            return False
+        panic_vk, panic_mods = self._panic_spec
+        if panic_vk is not None and vk == panic_vk and msg in (0x100, 0x104):
+            if self.is_panic_active() and all(self._modifier_pressed(m) for m in panic_mods):
+                self._swallowed_panic_vk = vk
+                self._on_hotkey_panic()
+                if self._global_hotkeys:
+                    self._global_hotkeys.suppress_event()
+                return False
+        return True
+
     def start_global_hotkeys(self):
         """Khởi động bộ lắng nghe phím tắt toàn hệ thống cho tất cả kịch bản."""
         self.stop_global_hotkeys()
@@ -1191,6 +1814,8 @@ class MacroManager:
 
         # Phím Dừng khẩn cấp (mặc định ESC) luôn hoạt động ở cả chế độ chuột lẫn phím.
         norm_panic = normalize_hotkey(self.hotkey_panic_str)
+        self._panic_spec = self._parse_panic_spec(self.hotkey_panic_str)
+        self._swallowed_panic_vk = None
         if norm_panic:
             hotkey_map[norm_panic] = self._on_hotkey_panic
 
@@ -1216,13 +1841,14 @@ class MacroManager:
             return
         try:
             self._global_hotkeys = keyboard.GlobalHotKeys(hotkey_map,
-                win32_event_filter=MacroRecorder._filter_keyboard_event)
+                win32_event_filter=self._filter_global_hotkey_event)
             self._global_hotkeys.daemon = True
             self._global_hotkeys.start()
         except Exception as ex:
             print(f"Lỗi khởi động GlobalHotKeys: {ex}", file=sys.stderr)
 
     def stop_global_hotkeys(self):
+        self._swallowed_panic_vk = None
         if self._global_hotkeys:
             try:
                 self._global_hotkeys.stop()
@@ -1324,6 +1950,7 @@ class MacroManager:
             if not self.prepare_field_data: raise ValueError('Cần cài Hỗ trợ ĐK KCB HIS và nạp bảng dữ liệu trước khi chạy.')
             loops,reader=self.prepare_field_data(profile.actions,loops)
         self.player.field_reader=reader
+        self.player.pause_on_mouse_move = self.pause_on_mouse_move
         self._set_state(self.STATE_PLAYING)
         self.player.play_async(
             profile.actions,

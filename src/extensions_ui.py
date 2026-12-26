@@ -6,101 +6,385 @@ from tkinter import ttk
 
 from clipboard_text import set_clipboard_text
 from sheet_grid import SheetGrid
-from ui_theme import ThemedInputs,ThemedMessages
+from ui_theme import ThemedInputs, ThemedMessages, rounded_rect_points
+
+
+_MKT_BG = '#12151c'
+_MKT_SURFACE = '#1a1f2b'
+_MKT_SURFACE_HOVER = '#232a3b'
+_MKT_BORDER = '#283042'
+_MKT_TEXT = '#f8fafc'
+_MKT_SUB = '#94a3b8'
+_MKT_MUTED = '#64748b'
+_MKT_ACCENT = '#3b82f6'
+_MKT_ACCENT_HOVER = '#2563eb'
+_MKT_SUCCESS = '#22c55e'
 
 
 class ExtensionsPanel:
-    def __init__(self,parent,app):
-        self.app=app;self.busy=False;self.timer=None
-        body=ttk.Frame(parent,padding=18);body.pack(fill='both',expand=True)
-        heading=ttk.Frame(body);heading.pack(fill='x')
-        ttk.Label(heading,text='Tính năng mở rộng',font=('Segoe UI',17,'bold')).pack(side='left')
-        ttk.Label(body,text='Công cụ và tiện ích (Plugin) được đóng gói riêng cho từng nghiệp vụ.',wraplength=650).pack(anchor='w',pady=(6,20))
-        card=ttk.LabelFrame(body,text='Hỗ trợ ĐK KCB HIS',padding=16);card.pack(fill='x')
-        ttk.Label(card,text='Bảng dữ liệu dạng ô: học sao chép từng trường ở một hàng, mỗi vòng chạy lấy hàng kế tiếp.',
-            wraplength=620).pack(anchor='w')
-        ttk.Label(card,text='Gói công cụ đi kèm ứng dụng, cài trên máy không cần tải mạng. Gỡ công cụ sẽ đóng cửa sổ; bảng được giữ để cài lại.',
-            wraplength=620).pack(anchor='w',pady=8)
-        self.status=ttk.Label(card,font=('Segoe UI',9,'bold'));self.status.pack(anchor='w',pady=(4,8))
-        self.progress=ttk.Progressbar(card,mode='determinate',maximum=100)
-        self.actions=ttk.Frame(card);self.actions.pack(fill='x',pady=(6,0))
-        self.install=ttk.Button(self.actions,text='Cài đặt trên máy',style='Primary.TButton',command=lambda:self.change_installation(True))
-        self.open=ttk.Button(self.actions,text='Mở môi trường thao tác',style='Primary.TButton',command=app._show_his_environment)
-        self.remove=ttk.Button(self.actions,text='Gỡ tiện ích',style='Danger.TButton',command=lambda:self.change_installation(False))
+    """Giao diện Tiện ích mở rộng dạng Marketplace hiện đại (nhấn + để thêm tiện ích)."""
+
+    _CATALOG = (
+        {
+            'id': 'list_next',
+            'name': 'Danh sách tự chạy',
+            'summary': 'Tự chọn từng dòng chưa tương tác, nhớ dấu vân tay khi cuộn & tự dừng khi hết.',
+            'detail': (
+                'Tự động bấm lần lượt từng dòng có dữ liệu trong danh sách dài (HIS, bảng web, lưới WinForms).\n\n'
+                '• Phân biệt chuẩn xác dòng đã tương tác và chưa tương tác (kể cả sau khi cuộn trang, đổi màu chọn hoặc đổi chữ in đậm).\n'
+                '• Hỗ trợ cuộn chuột, phím mũi tên ↓ hoặc bấm trực tiếp nút ▼ trên thanh cuộn.\n'
+                '• Tự động dừng gọn khi đã chạy hết danh sách.'
+            ),
+            'glyph': '☰',
+            'color': '#0ea5e9',
+            'attr': 'list_next_installed',
+        },
+        {
+            'id': 'wait_window',
+            'name': 'Chờ cửa sổ',
+            'summary': 'Đợi đúng cửa sổ ứng dụng hiện lên phía trước rồi mới chạy bước tiếp theo.',
+            'detail': (
+                'Chèn bước kiểm tra tiêu đề cửa sổ phía trước trước khi thực thi thao tác kế tiếp.\n\n'
+                '• Giúp kịch bản chờ hộp thoại HIS, trình duyệt hoặc cửa sổ ký số mở hẳn rồi mới bấm.\n'
+                '• Cho phép tùy chỉnh thời hạn chờ và hành động khi hết hạn (Dừng báo lỗi, Dừng gọn hoặc Bỏ qua vòng).'
+            ),
+            'glyph': '▣',
+            'color': '#f59e0b',
+            'attr': 'wait_window_installed',
+        },
+    )
+
+    def __init__(self, parent, app):
+        self.app = app
+        self.busy = False
+        self.timer = None
+        self._tab = 'marketplace'  # 'marketplace' | 'installed'
+        self._placeholder = 'Tìm kiếm tiện ích mở rộng...'
+        self._search_has_placeholder = True
+        self._action_widgets = {}
+
+        root_bg = tk.Frame(parent, bg=_MKT_BG, padx=22, pady=18)
+        root_bg.pack(fill='both', expand=True)
+        self._container = root_bg
+
+        # 1. Thanh tiêu đề: Tiện ích mở rộng + chuyển đổi [Kho tiện ích | Đã cài đặt]
+        top = tk.Frame(root_bg, bg=_MKT_BG)
+        top.pack(fill='x')
+        tk.Label(top, text='Tiện ích mở rộng', bg=_MKT_BG, fg=_MKT_TEXT,
+                 font=('Segoe UI', 16, 'bold')).pack(side='left')
+        seg_wrap = tk.Frame(top, bg='#181c26', highlightbackground=_MKT_BORDER, highlightthickness=1, padx=3, pady=3)
+        seg_wrap.pack(side='right')
+        self._btn_tab_mkt = tk.Label(seg_wrap, text='Kho tiện ích', font=('Segoe UI Semibold', 9),
+                                     padx=12, pady=4, cursor='hand2')
+        self._btn_tab_mkt.pack(side='left')
+        self._btn_tab_mkt.bind('<Button-1>', lambda e: self._set_tab('marketplace'))
+        self._btn_tab_inst = tk.Label(seg_wrap, text='Đã cài đặt', font=('Segoe UI Semibold', 9),
+                                      padx=12, pady=4, cursor='hand2')
+        self._btn_tab_inst.pack(side='left')
+        self._btn_tab_inst.bind('<Button-1>', lambda e: self._set_tab('installed'))
+
+        # 2. Ô tìm kiếm dạng thanh bo tròn + ghi chú
+        search_box = tk.Frame(root_bg, bg=_MKT_SURFACE, highlightbackground=_MKT_BORDER, highlightthickness=1, padx=10, pady=6)
+        search_box.pack(fill='x', pady=(14, 6))
+        tk.Label(search_box, text='🔍', bg=_MKT_SURFACE, fg=_MKT_MUTED, font=('Segoe UI', 9)).pack(side='left', padx=(0, 6))
+        self.search_var = tk.StringVar(value=self._placeholder)
+        self.search_entry = tk.Entry(
+            search_box, textvariable=self.search_var, bg=_MKT_SURFACE, fg=_MKT_MUTED,
+            insertbackground=_MKT_TEXT, relief='flat', borderwidth=0, font=('Segoe UI', 9),
+        )
+        self.search_entry.pack(side='left', fill='x', expand=True)
+        self.search_entry.bind('<FocusIn>', self._search_focus_in)
+        self.search_entry.bind('<FocusOut>', self._search_focus_out)
+        self.search_entry.bind('<KeyRelease>', lambda e: self.refresh())
+
+        tk.Label(
+            root_bg,
+            text='ⓘ  Các tiện ích được cài đặt ngay trên máy (không cần mạng) và gắn trực tiếp vào thanh Luồng thao tác.',
+            bg=_MKT_BG, fg=_MKT_MUTED, font=('Segoe UI', 8), anchor='w',
+        ).pack(fill='x', pady=(2, 12))
+
+        # 3. Thẻ Nổi bật (Hero Banner 2 cột giống ảnh tham khảo)
+        self.hero_frame = tk.Frame(root_bg, bg=_MKT_SURFACE, highlightbackground=_MKT_BORDER, highlightthickness=1)
+        self.hero_frame.pack(fill='x', pady=(0, 16))
+        self.hero_canvas = tk.Canvas(self.hero_frame, width=320, height=166, bg='#131d3a', highlightthickness=0)
+        self.hero_canvas.pack(side='left', fill='y')
+        self._draw_hero_showcase()
+
+        hero_right = tk.Frame(self.hero_frame, bg=_MKT_SURFACE, padx=20, pady=16)
+        hero_right.pack(side='left', fill='both', expand=True)
+        tk.Label(hero_right, text='Nổi bật', bg=_MKT_SURFACE, fg=_MKT_SUB, font=('Segoe UI', 8)).pack(anchor='w')
+        tk.Label(hero_right, text='Danh sách tự chạy', bg=_MKT_SURFACE, fg=_MKT_TEXT,
+                 font=('Segoe UI', 15, 'bold')).pack(anchor='w', pady=(2, 6))
+        tk.Label(
+            hero_right,
+            text='Tự chọn từng dòng chưa tương tác trong danh sách dài, nhận diện dấu vân tay khi cuộn trang hoặc đổi trạng thái và tự dừng khi hết.',
+            bg=_MKT_SURFACE, fg=_MKT_SUB, font=('Segoe UI', 9), wraplength=330, justify='left', anchor='w',
+        ).pack(fill='x')
+        hero_btns = tk.Frame(hero_right, bg=_MKT_SURFACE)
+        hero_btns.pack(anchor='w', pady=(14, 0))
+        self.list_install = tk.Label(
+            hero_btns, text='+ Thêm', bg=_MKT_ACCENT, fg='#ffffff',
+            font=('Segoe UI Semibold', 9), padx=16, pady=6, cursor='hand2',
+        )
+        self.list_install.pack(side='left', padx=(0, 8))
+        self.list_install.bind('<Button-1>', lambda e: self._hero_primary_click())
+        self.list_install.bind('<Enter>', lambda e: self._style_hero_btn(hover=True))
+        self.list_install.bind('<Leave>', lambda e: self._style_hero_btn(hover=False))
+
+        self.btn_hero_detail = tk.Label(
+            hero_btns, text='Chi tiết', bg='#262f42', fg=_MKT_TEXT,
+            font=('Segoe UI Semibold', 9), padx=14, pady=6, cursor='hand2',
+        )
+        self.btn_hero_detail.pack(side='left')
+        self.btn_hero_detail.bind('<Button-1>', lambda e: self._show_detail(self._CATALOG[0]))
+        self.btn_hero_detail.bind('<Enter>', lambda e: self.btn_hero_detail.configure(bg='#334155'))
+        self.btn_hero_detail.bind('<Leave>', lambda e: self.btn_hero_detail.configure(bg='#262f42'))
+
+        # 4. Danh mục & lưới 2 cột (nhấn + để thêm / ⋮ để mở menu khi đã cài)
+        self.section_head = tk.Frame(root_bg, bg=_MKT_BG)
+        self.section_head.pack(fill='x')
+        self.section_title = tk.Label(self.section_head, text='Tự động hóa Luồng thao tác', bg=_MKT_BG, fg=_MKT_TEXT,
+                                      font=('Segoe UI', 12, 'bold'), anchor='w')
+        self.section_title.pack(anchor='w')
+        self.section_sub = tk.Label(
+            self.section_head,
+            text='Nhấn dấu + ở bên phải mỗi tiện ích để thêm nhanh vào thanh công cụ Luồng thao tác.',
+            bg=_MKT_BG, fg=_MKT_SUB, font=('Segoe UI', 8), anchor='w',
+        )
+        self.section_sub.pack(anchor='w', pady=(2, 10))
+
+        self.grid_frame = tk.Frame(root_bg, bg=_MKT_BG)
+        self.grid_frame.pack(fill='both', expand=True)
+        self.grid_frame.columnconfigure(0, weight=1, uniform='extcol')
+        self.grid_frame.columnconfigure(1, weight=1, uniform='extcol')
+
         self.refresh()
 
-    def refresh(self):
-        model=self.app.his
-        idle=not self.busy and self.app.manager.state==self.app.manager.STATE_IDLE and not self.app.manager.external_busy and self.app._pending_play is None
-        if not self.busy:
-            if model.error:
-                self.status.configure(text=f'⚠️ {model.error}')
-            elif model.installed:
-                self.status.configure(text='✓ ĐÃ CÀI ĐẶT · Plugin đã sẵn sàng hoạt động.')
-            else:
-                self.status.configure(text='○ CHƯA CÀI ĐẶT · Bấm Cài đặt để tích hợp vào ứng dụng.')
-        if model.installed:
-            self.install.pack_forget()
-            self.open.pack(side='left')
-            self.open.configure(state='normal' if not self.busy else 'disabled')
-            self.remove.pack(side='right')
-            self.remove.configure(state='normal' if idle else 'disabled')
-        else:
-            self.open.pack_forget()
-            self.remove.pack_forget()
-            self.install.pack(side='left')
-            self.install.configure(state='normal' if idle and not model.error else 'disabled')
+    def _draw_hero_showcase(self):
+        c = self.hero_canvas
+        c.delete('all')
+        # Nền xanh đậm nhiều lớp tạo chiều sâu giống ảnh tham khảo
+        c.create_rectangle(0, 0, 320, 166, fill='#0f172a', outline='')
+        c.create_oval(-35, -35, 210, 175, fill='#172554', outline='')
+        c.create_oval(10, 5, 175, 155, fill='#1e3a8a', outline='')
+        c.create_oval(45, 30, 155, 130, fill='#1d4ed8', outline='')
+        # Các ô biểu tượng nổi (ô Danh sách tự chạy phát sáng viền xanh nổi bật)
+        tiles = (
+            (54, 48, '⚡', '#f97316', False),
+            (132, 40, '▣', '#10b981', False),
+            (220, 48, '◉', '#a855f7', False),
+            (92, 114, '☰', '#0ea5e9', True),
+            (176, 110, '↕', '#64748b', False),
+            (256, 104, '▶', '#6366f1', False),
+        )
+        for cx, cy, glyph, accent, active in tiles:
+            half = 24 if active else 21
+            if active:
+                c.create_polygon(rounded_rect_points(cx - half - 4, cy - half - 4, cx + half + 4, cy + half + 4, 13),
+                                 fill='', outline='#60a5fa', width=2.4)
+            c.create_polygon(rounded_rect_points(cx - half, cy - half, cx + half, cy + half, 10),
+                             fill='#1e293b' if not active else '#0f172a',
+                             outline='#334155' if not active else '#3b82f6', width=1.2)
+            # Nền biểu tượng thu nhỏ bên trong ô
+            ih = 12 if active else 10
+            c.create_polygon(rounded_rect_points(cx - ih, cy - ih, cx + ih, cy + ih, 5), fill=accent, outline='')
+            c.create_text(cx, cy, text=glyph, fill='#ffffff', font=('Segoe UI', 11 if active else 10, 'bold'))
 
-    def change_installation(self,installed):
-        if self.busy or self.app._closing or self.app.manager.state!=self.app.manager.STATE_IDLE or self.app.manager.external_busy or self.app._pending_play is not None:return
-        if installed==self.app.his.installed:return
-        if not installed and not ThemedMessages.askyesno('Gỡ tiện ích','Gỡ Hỗ trợ ĐK KCB HIS và đóng cửa sổ môi trường? Bảng đã nhập được giữ để cài lại.',parent=self.app.root):return
-        self.busy=True;self.refresh()
-        self.progress.pack(fill='x',pady=(0,10))
+    def _search_focus_in(self, event=None):
+        if self._search_has_placeholder:
+            self._search_has_placeholder = False
+            self.search_var.set('')
+            self.search_entry.configure(fg=_MKT_TEXT)
+
+    def _search_focus_out(self, event=None):
+        if not self.search_var.get().strip():
+            self._search_has_placeholder = True
+            self.search_var.set(self._placeholder)
+            self.search_entry.configure(fg=_MKT_MUTED)
+
+    def _query(self) -> str:
+        if self._search_has_placeholder:
+            return ''
+        return self.search_var.get().strip().casefold()
+
+    def _set_tab(self, tab: str):
+        self._tab = tab
+        self.refresh()
+
+    def _is_installed(self, item_id: str) -> bool:
+        if item_id == 'list_next':
+            return bool(getattr(self.app.manager, 'list_next_installed', False))
+        if item_id == 'wait_window':
+            return bool(getattr(self.app.manager, 'wait_window_installed', False))
+        return False
+
+    def _idle(self) -> bool:
+        return (
+            not self.busy
+            and self.app.manager.state == self.app.manager.STATE_IDLE
+            and not self.app.manager.external_busy
+            and self.app._pending_play is None
+        )
+
+    def _toggle_list_next(self, installed: bool):
+        self._toggle_extension('list_next', installed)
+
+    def _toggle_extension(self, item_id: str, installed: bool):
+        if not self._idle() or self.app._closing:
+            return
+        item = next((x for x in self._CATALOG if x['id'] == item_id), None)
+        if not item:
+            return
+        if not installed and not ThemedMessages.askyesno(
+            'Gỡ tiện ích',
+            f'Gỡ tiện ích "{item["name"]}" khỏi thanh công cụ Luồng thao tác? Các kịch bản đã lưu vẫn giữ nguyên.',
+            parent=self.app.extensions_window or self.app.root,
+        ):
+            return
+        if item_id == 'list_next':
+            self.app._set_list_next_installed(installed)
+        elif item_id == 'wait_window':
+            self.app._set_wait_window_installed(installed)
+
+    def _use_extension(self, item_id: str):
+        if not self._idle() or not self._is_installed(item_id):
+            return
+        self.app._toggle_extensions_drawer(False)
+        self.app.tabs.select(self.app.details)
+        self.app._cmd_add_condition(item_id)
+
+    def _hero_primary_click(self):
+        if not self._idle():
+            return
+        if self._is_installed('list_next'):
+            self._use_extension('list_next')
+        else:
+            self._toggle_extension('list_next', True)
+
+    def _style_hero_btn(self, hover=False):
+        installed = self._is_installed('list_next')
         if installed:
-            self.progress.configure(value=15)
-            self.status.configure(text='Đang cài đặt Hỗ trợ ĐK KCB HIS lên máy (15%)...')
-            def s1():
-                if not self.busy:return
-                self.progress.configure(value=50)
-                self.status.configure(text='Đang cài đặt: Đang thiết lập bảng dữ liệu HIS (50%)...')
-                self.timer=self.app.root.after(150,s2)
-            def s2():
-                if not self.busy:return
-                self.progress.configure(value=85)
-                self.status.configure(text='Đang cài đặt: Đang hoàn thiện tiện ích (85%)...')
-                self.timer=self.app.root.after(150,s3)
-            def s3():
-                if not self.busy:return
-                self.progress.configure(value=100)
-                self.timer=self.app.root.after(100,lambda:self.finish_installation(True))
-            self.timer=self.app.root.after(120,s1)
+            bg = '#16a34a' if hover else '#15803d'
+            text = '✓ Dùng ngay'
         else:
-            self.progress.configure(value=30)
-            self.status.configure(text='Đang gỡ Hỗ trợ ĐK KCB HIS...')
-            def un1():
-                if not self.busy:return
-                self.progress.configure(value=100)
-                self.timer=self.app.root.after(100,lambda:self.finish_installation(False))
-            self.timer=self.app.root.after(140,un1)
+            bg = _MKT_ACCENT_HOVER if hover else _MKT_ACCENT
+            text = '+ Thêm'
+        self.list_install.configure(bg=bg, text=text)
 
-    def finish_installation(self,installed):
-        if self.timer:self.app.root.after_cancel(self.timer);self.timer=None
-        try:success=self.app._set_his_installed(installed)
-        finally:self.busy=False;self.progress.stop();self.progress.pack_forget();self.refresh()
-        if success:
+    def _show_detail(self, item):
+        parent = getattr(self.app, 'extensions_window', None) or self.app.root
+        ThemedMessages.showinfo(item['name'], item['detail'], parent=parent)
+
+    def _open_item_menu(self, event, item):
+        menu = tk.Menu(self._container, tearoff=False, bg=_MKT_SURFACE, fg=_MKT_TEXT,
+                       activebackground=_MKT_ACCENT, activeforeground='#ffffff', relief='flat')
+        menu.add_command(label=f'+ Thêm bước {item["name"]}', command=lambda i=item['id']: self._use_extension(i))
+        menu.add_command(label='Xem chi tiết', command=lambda it=item: self._show_detail(it))
+        menu.add_separator()
+        menu.add_command(label='Gỡ tiện ích', command=lambda i=item['id']: self._toggle_extension(i, False))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _draw_item_icon(self, parent, glyph, color):
+        ic = tk.Canvas(parent, width=38, height=38, bg=_MKT_BG, highlightthickness=0)
+        ic.create_polygon(rounded_rect_points(2, 2, 36, 36, 9), fill=_MKT_SURFACE, outline=_MKT_BORDER, width=1)
+        ic.create_polygon(rounded_rect_points(8, 8, 30, 30, 6), fill=color, outline='')
+        ic.create_text(19, 19, text=glyph, fill='#ffffff', font=('Segoe UI', 11, 'bold'))
+        return ic
+
+    def refresh(self):
+        # Cập nhật trạng thái nút chuyển tab Kho tiện ích / Đã cài đặt
+        if self._tab == 'marketplace':
+            self._btn_tab_mkt.configure(bg='#2a3347', fg=_MKT_TEXT)
+            self._btn_tab_inst.configure(bg='#181c26', fg=_MKT_SUB)
+        else:
+            self._btn_tab_mkt.configure(bg='#181c26', fg=_MKT_SUB)
+            self._btn_tab_inst.configure(bg='#2a3347', fg=_MKT_TEXT)
+
+        self._style_hero_btn(hover=False)
+
+        q = self._query()
+        show_hero = (self._tab == 'marketplace' and not q)
+        if show_hero and not self.hero_frame.winfo_manager():
+            self.hero_frame.pack(fill='x', pady=(0, 16), before=self.section_head)
+        elif not show_hero and self.hero_frame.winfo_manager():
+            self.hero_frame.pack_forget()
+
+        items = []
+        for item in self._CATALOG:
+            installed = self._is_installed(item['id'])
+            if self._tab == 'installed' and not installed:
+                continue
+            if q and q not in item['name'].casefold() and q not in item['summary'].casefold():
+                continue
+            items.append((item, installed))
+
+        self.section_title.configure(text='Tiện ích đã cài đặt' if self._tab == 'installed' else 'Tự động hóa Luồng thao tác')
+        self.section_sub.configure(
+            text='Nhấn dấu ⋮ để sử dụng nhanh hoặc gỡ tiện ích.' if self._tab == 'installed'
+            else 'Nhấn dấu + ở bên phải mỗi tiện ích để thêm nhanh vào thanh công cụ Luồng thao tác.'
+        )
+
+        for child in self.grid_frame.winfo_children():
+            child.destroy()
+        self._action_widgets = {}
+
+        if not items:
+            empty_msg = (
+                'Chưa cài đặt tiện ích nào. Chuyển sang "Kho tiện ích" và nhấn dấu + để thêm.'
+                if self._tab == 'installed'
+                else 'Không tìm thấy tiện ích phù hợp với từ khóa.'
+            )
+            tk.Label(self.grid_frame, text=empty_msg, bg=_MKT_BG, fg=_MKT_MUTED,
+                     font=('Segoe UI', 9), pady=24).grid(row=0, column=0, columnspan=2, sticky='ew')
+            return
+
+        for idx, (item, installed) in enumerate(items):
+            r, col = divmod(idx, 2)
+            cell = tk.Frame(self.grid_frame, bg=_MKT_BG, padx=8, pady=8)
+            cell.grid(row=r, column=col, sticky='ew', padx=(0 if col == 0 else 10, 0), pady=2)
+
+            icon = self._draw_item_icon(cell, item['glyph'], item['color'])
+            icon.pack(side='left', padx=(0, 12))
+
+            info = tk.Frame(cell, bg=_MKT_BG)
+            info.pack(side='left', fill='both', expand=True)
+            title_row = tk.Frame(info, bg=_MKT_BG)
+            title_row.pack(anchor='w')
+            tk.Label(title_row, text=item['name'], bg=_MKT_BG, fg=_MKT_TEXT,
+                     font=('Segoe UI Semibold', 10)).pack(side='left')
             if installed:
-                self.status.configure(text='CÀI ĐẶT HOÀN TẤT · Bấm Mở môi trường thao tác để bắt đầu.')
-                if hasattr(self.app,'notify_app'):
-                    self.app.notify_app('Cài đặt thành công','Tiện ích Hỗ trợ ĐK KCB HIS đã được cài đặt lên máy!')
+                tk.Label(title_row, text='✓ Đã thêm', bg='#143326', fg=_MKT_SUCCESS,
+                         font=('Segoe UI', 7, 'bold'), padx=6, pady=1).pack(side='left', padx=(8, 0))
+            tk.Label(info, text=item['summary'], bg=_MKT_BG, fg=_MKT_SUB,
+                     font=('Segoe UI', 8), wraplength=220, justify='left', anchor='w').pack(anchor='w', pady=(2, 0))
+
+            # Nút + để thêm tiện ích (chưa cài) hoặc ⋮ mở menu (đã cài) — đúng bố cục ảnh tham khảo
+            action_lbl = tk.Label(
+                cell,
+                text='⋮' if installed else '+',
+                bg=_MKT_BG,
+                fg=_MKT_SUB if installed else _MKT_TEXT,
+                font=('Segoe UI', 15 if not installed else 13, 'bold'),
+                width=2,
+                cursor='hand2',
+            )
+            action_lbl.pack(side='right', padx=(8, 0))
+            if installed:
+                action_lbl.bind('<Button-1>', lambda e, it=item: self._open_item_menu(e, it))
             else:
-                self.status.configure(text='ĐÃ GỠ TIỆN ÍCH · Có thể cài lại; dữ liệu bảng được giữ.')
-                if hasattr(self.app,'notify_app'):
-                    self.app.notify_app('Đã gỡ tiện ích','Tiện ích Hỗ trợ ĐK KCB HIS đã được gỡ bỏ an toàn.')
+                action_lbl.bind('<Button-1>', lambda e, iid=item['id']: self._toggle_extension(iid, True))
+            action_lbl.bind('<Enter>', lambda e, w=action_lbl: w.configure(bg=_MKT_SURFACE_HOVER, fg=_MKT_TEXT))
+            action_lbl.bind('<Leave>', lambda e, w=action_lbl, inst=installed: w.configure(bg=_MKT_BG, fg=_MKT_SUB if inst else _MKT_TEXT))
+            self._action_widgets[item['id']] = action_lbl
 
     def cancel_installation(self):
-        if self.timer:self.app.root.after_cancel(self.timer);self.timer=None
-        self.progress.stop();self.busy=False
+        if self.timer:
+            self.app.root.after_cancel(self.timer)
+            self.timer = None
+        self.busy = False
 
 
 class HisPanel:

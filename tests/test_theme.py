@@ -32,14 +32,12 @@ class ThemeTests(unittest.TestCase):
         self.root.update()
         self.assertTrue(notice.stop_button.winfo_ismapped())
         self.assertLessEqual(notice.stop_button.winfo_rooty()+notice.stop_button.winfo_height(),notice.window.winfo_rooty()+notice.window.winfo_height())
-        for installed in (True,False,True):
-            notice.set_environment_enabled(installed,False)
+        for busy in (True,False,True):
+            notice.set_busy(busy)
             notice.show('Đang chạy','Thông báo đổi nội dung khi bảng đang nhỏ.',progress=40)
             self.root.update()
             self.assertTrue(notice.stop_button.winfo_ismapped())
-            if installed:
-                self.assertTrue(notice.environment_button.winfo_ismapped())
-                self.assertLessEqual(notice.environment_button.winfo_rooty()+notice.environment_button.winfo_height(),notice.window.winfo_rooty()+notice.window.winfo_height())
+            self.assertLessEqual(notice.stop_button.winfo_rooty()+notice.stop_button.winfo_height(),notice.window.winfo_rooty()+notice.window.winfo_height())
         notice.set_busy(False);notice.hide();notice.hidden=False
         notice.pin(profiles,Mock(),Mock(),Mock(),size=(420,430))
         self.root.update()
@@ -59,10 +57,10 @@ class ThemeTests(unittest.TestCase):
                     try:
                         notice.pin([ScriptProfile(name='Kịch bản mẫu để kiểm tra chiều cao')],Mock(),Mock(),Mock(),size=(440,600))
                         for cycle in range(6):
-                            notice.set_busy(bool(cycle%2));notice.set_environment_enabled(bool(cycle%3),False)
+                            notice.set_busy(bool(cycle%2))
                             notice.show('Bảng điều khiển · đang cập nhật','Nội dung tiến độ thay đổi nhưng các nút vẫn phải hiển thị.',progress=cycle*10)
                             self.root.update()
-                            for button in [notice.stop_button,notice.repeat_buttons[-1]]+([notice.environment_button] if notice.environment_button else []):
+                            for button in (notice.stop_button,notice.repeat_buttons[-1]):
                                 self.assertTrue(button.winfo_ismapped(),(scaling,cycle))
                                 self.assertLessEqual(button.winfo_rooty()+button.winfo_height(),notice.window.winfo_rooty()+notice.window.winfo_height(),(scaling,cycle))
                             notice.hide();notice.hidden=False

@@ -61,6 +61,95 @@ class FeaturesTest(unittest.TestCase):
             manager._on_hotkey_panic()
             stop_player.assert_called_once()
 
+    def test_stop_does_not_send_spurious_mouse_or_key_releases(self):
+        from pynput import mouse, keyboard
+        player = self.player()
+        player.is_playing = True
+        with patch('core.play_sound'):
+            player.stop()
+        # Không giữ nút chuột/phím nào thì tuyệt đối không gửi release thừa (tránh mở menu chuột phải ở trình duyệt).
+        player.mouse_controller.release.assert_not_called()
+        player.keyboard_controller.release.assert_not_called()
+
+        # Khi đang giữ chuột trái và phím Ctrl thì vẫn phải nhả đúng 2 phím đó một lần duy nhất.
+        player.is_playing = True
+        player._held_buttons.add(mouse.Button.left)
+        player._held_keys.add(keyboard.Key.ctrl_l)
+        with patch('core.play_sound'):
+            player.stop()
+        player.mouse_controller.release.assert_called_once_with(mouse.Button.left)
+        player.keyboard_controller.release.assert_called_once_with(keyboard.Key.ctrl_l)
+
+    def test_esc_panic_suppresses_key_from_other_apps_only_while_active(self):
+        from types import SimpleNamespace
+
+        class Suppressed(Exception):
+            pass
+
+        manager = MacroManager(str(self.folder / 'panic_suppress.json'))
+        manager.script_activation = 'mouse'
+        manager.on_panic = Mock()
+        fake_listener = Mock()
+        fake_listener.suppress_event.side_effect = Suppressed
+        with patch('core.keyboard.GlobalHotKeys', return_value=fake_listener) as cls:
+            manager.start_global_hotkeys()
+            event_filter = cls.call_args.kwargs['win32_event_filter']
+
+        def ev(vk=27, flags=0):
+            return SimpleNamespace(vkCode=vk, flags=flags)
+
+        # Khi IDLE: Esc đi qua bình thường tới HIS / ứng dụng khác.
+        self.assertTrue(event_filter(0x100, ev(27)))
+        self.assertTrue(event_filter(0x101, ev(27)))
+        fake_listener.suppress_event.assert_not_called()
+        manager.on_panic.assert_not_called()
+
+        # Khi đang chạy: nhấn Esc dừng ngay và chặn cả keydown, auto-repeat lẫn keyup (kể cả sau khi về IDLE).
+        manager.state = MacroManager.STATE_PLAYING
+        with patch.object(manager.player, 'stop', side_effect=lambda: setattr(manager, 'state', MacroManager.STATE_IDLE)) as stop_player:
+            with self.assertRaises(Suppressed):
+                event_filter(0x100, ev(27))
+            stop_player.assert_called_once()
+            manager.on_panic.assert_called_once()
+            # Giữ phím Esc (auto-repeat) và nhả phím Esc đều phải bị nuốt dù state đã là IDLE.
+            with self.assertRaises(Suppressed):
+                event_filter(0x100, ev(27))
+            with self.assertRaises(Suppressed):
+                event_filter(0x101, ev(27))
+        # Sau khi đã nhả Esc ở trạng thái IDLE, lần bấm Esc tiếp theo đi qua bình thường.
+        self.assertTrue(event_filter(0x100, ev(27)))
+        self.assertEqual(manager.on_panic.call_count, 1)
+
+        # Phím Esc tự sinh bởi kịch bản (LLKHF_INJECTED) không bị nuốt và không kích hoạt dừng.
+        manager.state = MacroManager.STATE_PLAYING
+        self.assertFalse(event_filter(0x100, ev(27, flags=0x10)))
+        self.assertEqual(manager.on_panic.call_count, 1)
+
+        # Khi đang đếm ngược / chờ chạy (has_pending_activity): Esc cũng dừng và bị chặn.
+        manager.state = MacroManager.STATE_IDLE
+        manager.has_pending_activity = lambda: True
+        with self.assertRaises(Suppressed):
+            event_filter(0x100, ev(27))
+        with self.assertRaises(Suppressed):
+            event_filter(0x101, ev(27))
+        self.assertEqual(manager.on_panic.call_count, 2)
+
+        # Hỗ trợ phím dừng tùy chỉnh có phím bổ trợ (VD Ctrl+Q).
+        manager.has_pending_activity = None
+        manager.hotkey_panic_str = 'Ctrl+Q'
+        with patch('core.keyboard.GlobalHotKeys', return_value=fake_listener) as cls:
+            manager.start_global_hotkeys()
+            event_filter = cls.call_args.kwargs['win32_event_filter']
+        manager.state = MacroManager.STATE_RECORDING
+        with patch.object(manager, '_modifier_pressed', return_value=False):
+            self.assertTrue(event_filter(0x100, ev(81)))
+        with patch.object(manager, '_modifier_pressed', return_value=True):
+            with self.assertRaises(Suppressed):
+                event_filter(0x100, ev(81))
+            with self.assertRaises(Suppressed):
+                event_filter(0x101, ev(81))
+        self.assertEqual(manager.on_panic.call_count, 3)
+
     def test_playback_does_not_inject_input_into_own_panel(self):
         player = self.player()
         player.protect_mouse = Mock(return_value=True)
@@ -938,6 +1027,230 @@ class UITest(unittest.TestCase):
         self.assertFalse(self.app.manager.animations_enabled)
         self.app.manager.animations_enabled = True
         self.app.manager.save_library()
+
+
+class MouseMovePauseTests(unittest.TestCase):
+    def setUp(self):
+        parent = Path(__file__).resolve().parent.parent / 'build' / 'test-features'
+        parent.mkdir(parents=True, exist_ok=True)
+        self.temporary = tempfile.TemporaryDirectory(dir=parent)
+        self.folder = Path(self.temporary.name)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def _make_player(self, idle=0.08):
+        with patch('core.mouse.Controller'), patch('core.keyboard.Controller'):
+            player = MacroPlayer()
+        player.mouse_controller.position = (100, 100)
+        player.mouse_pause_idle = idle
+        player.mouse_pause_threshold = 8
+        return player
+
+    def test_pauses_at_exact_step_on_mouse_move_and_resumes_when_still(self):
+        player = self._make_player(idle=0.08)
+        actions = [
+            MacroAction('key_press', 0.0, key='vk_65'),
+            MacroAction('key_release', 0.0, key='vk_65'),
+            MacroAction('key_press', 0.12, key='vk_66'),
+            MacroAction('key_release', 0.0, key='vk_66'),
+        ]
+        step2_done = threading.Event()
+        paused_events = []
+        paused_gate = threading.Event()
+        executed = []
+
+        orig_exec = player._execute_action
+        def traced_exec(action, action_index=0):
+            executed.append(action_index)
+            orig_exec(action, action_index=action_index)
+            if action_index == 2:
+                step2_done.set()
+        player._execute_action = traced_exec
+
+        def on_pause(paused, step, total, cur_loop, total_loops):
+            paused_events.append((paused, step, total, cur_loop, total_loops))
+            if paused:
+                paused_gate.set()
+        player.on_pause_changed = on_pause
+        finished = []
+        player.on_finished = lambda ok, aborted: finished.append((ok, aborted))
+
+        with patch('core.play_sound'):
+            player.play_async(actions, speed=1.0, loop_count=1, loop_delay=0.0)
+            self.assertTrue(step2_done.wait(1.0))
+            # Di chuyển chuột trong lúc chờ sang bước 3 -> phải tạm dừng đúng tại bước 3.
+            player.notify_user_mouse(0x200, 140, 100)
+            self.assertTrue(paused_gate.wait(1.0))
+            self.assertEqual(executed, [1, 2])
+            self.assertEqual(paused_events[0], (True, 3, 4, 1, 1))
+            # Tiếp tục lắc chuột nhẹ -> vẫn giữ tạm dừng, chưa chạy bước 3.
+            time.sleep(0.04)
+            player.notify_user_mouse(0x200, 155, 100)
+            time.sleep(0.04)
+            self.assertEqual(executed, [1, 2])
+            # Bỏ chuột để yên -> tự chạy tiếp bước 3 và 4.
+            player._play_thread.join(2.0)
+            self.assertFalse(player._play_thread.is_alive())
+
+        self.assertEqual(executed, [1, 2, 3, 4])
+        self.assertEqual(paused_events, [(True, 3, 4, 1, 1), (False, 3, 4, 1, 1)])
+        self.assertEqual(finished, [(True, False)])
+
+    def test_ignores_micro_jitter_and_script_own_moves(self):
+        player = self._make_player(idle=0.08)
+        actions = [
+            MacroAction('mouse_move', 0.0, x=600, y=500),
+            MacroAction('key_press', 0.05, key='vk_65'),
+            MacroAction('key_release', 0.0, key='vk_65'),
+        ]
+        moved = threading.Event()
+        orig_move = player._set_mouse_position
+        def traced_move(x, y):
+            orig_move(x, y)
+            if (x, y) == (600, 500):
+                moved.set()
+        player._set_mouse_position = traced_move
+        paused_events = []
+        player.on_pause_changed = lambda *args: paused_events.append(args)
+
+        with patch('core.play_sound'):
+            player.play_async(actions, speed=1.0, loop_count=1, loop_delay=0.0)
+            self.assertTrue(moved.wait(1.0))
+            # Rung 2px quanh vị trí chuột do kịch bản vừa đặt không được kích hoạt tạm dừng.
+            player.notify_user_mouse(0x200, 602, 501)
+            player._play_thread.join(2.0)
+            self.assertFalse(player._play_thread.is_alive())
+        self.assertEqual(paused_events, [])
+
+    def test_stays_paused_while_physical_button_held_and_releases_modifiers(self):
+        from pynput import keyboard
+        player = self._make_player(idle=0.05)
+        actions = [
+            MacroAction('key_press', 0.0, key='Key.ctrl_l'),
+            MacroAction('key_press', 0.08, key='vk_86'),
+            MacroAction('key_release', 0.0, key='vk_86'),
+            MacroAction('key_release', 0.0, key='Key.ctrl_l'),
+        ]
+        ctrl_pressed = threading.Event()
+        paused_gate = threading.Event()
+        events = []
+
+        def rec_press(k):
+            events.append(('press', k))
+            if k == keyboard.Key.ctrl_l and not ctrl_pressed.is_set():
+                ctrl_pressed.set()
+        player.keyboard_controller.press.side_effect = rec_press
+        player.keyboard_controller.release.side_effect = lambda k: events.append(('release', k))
+        player.on_pause_changed = lambda paused, *_: paused_gate.set() if paused else None
+
+        with patch('core.play_sound'):
+            player.play_async(actions, speed=1.0, loop_count=1, loop_delay=0.0)
+            self.assertTrue(ctrl_pressed.wait(1.0))
+            # Nhấn giữ chuột trái vật lý -> tạm dừng và nhả Ctrl, không chạy tiếp khi vẫn đang giữ nút.
+            player.notify_user_mouse(0x201, 200, 200)
+            self.assertTrue(paused_gate.wait(1.0))
+            time.sleep(0.12)
+            self.assertTrue(player.is_paused)
+            # Nhả chuột trái và để yên -> nhấn lại Ctrl rồi mới gõ V.
+            player.notify_user_mouse(0x202, 200, 200)
+            player._play_thread.join(2.0)
+            self.assertFalse(player._play_thread.is_alive())
+
+        press_v_idx = next(i for i, (op, k) in enumerate(events) if op == 'press' and getattr(k, 'vk', None) == 86)
+        self.assertEqual(events[:press_v_idx], [
+            ('press', keyboard.Key.ctrl_l),
+            ('release', keyboard.Key.ctrl_l),
+            ('press', keyboard.Key.ctrl_l),
+        ])
+
+    def test_wait_window_pauses_timeout_and_stop_wakes_immediately(self):
+        player = self._make_player(idle=0.06)
+        actions = [
+            MacroAction('wait_window', 0.0, window_title='HIS', timeout=0.18),
+            MacroAction('key_press', 0.0, key='vk_65'),
+        ]
+        paused_gate = threading.Event()
+        resumed_gate = threading.Event()
+        calls = [0]
+
+        def check():
+            calls[0] += 1
+            if calls[0] == 1:
+                player.notify_user_mouse(0x200, 150, 100)
+                return False
+            return resumed_gate.is_set()
+
+        player.on_pause_changed = lambda paused, *_: (paused_gate if paused else resumed_gate).set()
+        finished = []
+        player.on_finished = lambda ok, aborted: finished.append((ok, aborted))
+
+        with patch('core.condition_check', return_value=check), patch('core.play_sound'):
+            player.play_async(actions, speed=1.0, loop_count=1, loop_delay=0.0)
+            self.assertTrue(paused_gate.wait(1.0))
+            # Giữ trạng thái tạm dừng lâu hơn timeout (0.18s) bằng cách lắc chuột -> không bị timeout oan.
+            for dx in range(1, 7):
+                time.sleep(0.04)
+                player.notify_user_mouse(0x200, 150 + dx * 10, 100)
+            player._play_thread.join(2.0)
+            self.assertFalse(player._play_thread.is_alive())
+        self.assertEqual(finished, [(True, False)])
+        self.assertEqual(player.last_error, '')
+
+        # Dừng khẩn cấp trong lúc đang tạm dừng phải thoát ngay lập tức.
+        player2 = self._make_player(idle=5.0)
+        paused2 = threading.Event()
+        player2.on_pause_changed = lambda paused, *_: paused2.set() if paused else None
+        finished2 = []
+        player2.on_finished = lambda ok, aborted: finished2.append((ok, aborted))
+        with patch('core.play_sound'):
+            player2.play_async([MacroAction('key_press', 0.5, key='vk_65')], speed=1.0, loop_count=1, loop_delay=0.0)
+            time.sleep(0.03)
+            player2.notify_user_mouse(0x200, 200, 100)
+            self.assertTrue(paused2.wait(1.0))
+            start = time.monotonic()
+            player2.stop()
+            player2._play_thread.join(1.0)
+            self.assertFalse(player2._play_thread.is_alive())
+            self.assertLess(time.monotonic() - start, 0.5)
+        self.assertEqual(finished2, [(False, True)])
+
+    def test_pause_on_mouse_move_setting_persists(self):
+        path = str(self.folder / 'mouse_pause.json')
+        mgr = MacroManager(path)
+        self.assertTrue(mgr.pause_on_mouse_move)
+        self.assertTrue(mgr.player.pause_on_mouse_move)
+        mgr.pause_on_mouse_move = False
+        mgr.save_library()
+        restored = MacroManager(path)
+        self.assertFalse(restored.pause_on_mouse_move)
+        self.assertFalse(restored.player.pause_on_mouse_move)
+
+    def test_smooth_mouse_interpolates_path_and_handles_pause_mid_glide(self):
+        player = self._make_player(idle=0.05)
+        player.mouse_controller.position = (100, 100)
+        trail = []
+        orig_set = player._set_mouse_position
+
+        def track(x, y):
+            trail.append((x, y))
+            orig_set(x, y)
+            player.mouse_controller.position = (x, y)
+
+        player._set_mouse_position = track
+        actions = [MacroAction('mouse_move', 0.0, x=500, y=300)]
+        with patch('core.play_sound'):
+            player.play_async(actions, speed=1.0, loop_count=1, loop_delay=0.0)
+            player._play_thread.join(2.0)
+            self.assertFalse(player._play_thread.is_alive())
+
+        # Phải đi qua nhiều điểm trung gian siêu mượt (120Hz+, không nhảy cóc) và dừng đúng đích (500, 300).
+        self.assertGreaterEqual(len(trail), 6)
+        self.assertEqual(trail[-1], (500, 300))
+        prev = (100, 100)
+        for pt in trail:
+            self.assertLess(abs(pt[0] - prev[0]) + abs(pt[1] - prev[1]), 160)
+            prev = pt
 
 
 if __name__ == '__main__':

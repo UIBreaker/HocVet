@@ -24,10 +24,14 @@ class RetroSlider(tk.Canvas):
         self.command = command
         self.on_preview = on_preview
         self._anim_timer = None
+        self._hovered = False
+        self._dragging = False
         self.bind('<Configure>', lambda event: self._draw())
+        self.bind('<Enter>', self._on_enter)
+        self.bind('<Leave>', self._on_leave)
         self.bind('<Button-1>', self._drag)
         self.bind('<B1-Motion>', self._drag)
-        self.bind('<ButtonRelease-1>', lambda event: self.command(self.values[self.index]))
+        self.bind('<ButtonRelease-1>', self._release)
         self.bind('<Left>', lambda event: self._step(-1))
         self.bind('<Right>', lambda event: self._step(1))
         self.bind('<FocusIn>', lambda event: self._draw())
@@ -42,20 +46,33 @@ class RetroSlider(tk.Canvas):
                 pass
             self._anim_timer = None
 
+    def _on_enter(self, event=None):
+        self._hovered = True
+        self._draw()
+
+    def _on_leave(self, event=None):
+        self._hovered = False
+        self._draw()
+
     def _animate_to(self, target_pos):
         self._cancel_anim()
         start_pos = self.position
         diff = target_pos - start_pos
-        steps = 4
+        if abs(diff) < 1e-3:
+            self.position = target_pos
+            self._draw()
+            return
+        steps = 10
         def glide(step=1):
             if not self.winfo_exists():
                 return
             if step <= steps:
                 t = step / steps
-                ease = 1 - (1 - t) * (1 - t)
+                # Cubic ease-out mượt ở 60fps
+                ease = 1.0 - (1.0 - t) ** 3
                 self.position = start_pos + diff * ease
                 self._draw()
-                self._anim_timer = self.after(16, glide, step + 1)
+                self._anim_timer = self.after(15, glide, step + 1)
             else:
                 self.position = target_pos
                 self._draw()
@@ -94,15 +111,26 @@ class RetroSlider(tk.Canvas):
     def _drag(self, event):
         self._cancel_anim()
         self.focus_set()
-        position = (event.x-24) / max(1, self.winfo_width()-48)
-        new_idx = max(0, min(len(self.values)-1, round(position*(len(self.values)-1))))
+        self._dragging = True
+        frac = max(0.0, min(1.0, (event.x - 24) / max(1, self.winfo_width() - 48)))
+        continuous = frac * (len(self.values) - 1)
+        new_idx = max(0, min(len(self.values) - 1, round(continuous)))
         if new_idx != self.index:
             _play_tick()
         self.index = new_idx
-        self.position = float(self.index)
+        self.position = continuous if self.animations_enabled else float(self.index)
         self._draw()
         if self.on_preview:
             self.on_preview(self.values[self.index])
+
+    def _release(self, event=None):
+        self._dragging = False
+        if self.animations_enabled and abs(self.position - float(self.index)) > 0.01:
+            self._animate_to(float(self.index))
+        else:
+            self.position = float(self.index)
+            self._draw()
+        self.command(self.values[self.index])
 
     def _draw(self):
         self.delete('all')
@@ -123,7 +151,9 @@ class RetroSlider(tk.Canvas):
             self.create_text(tick_x, 46, text=f'{value:g}×', tags=('speed_tick_label',),
                              fill=BTN_YELLOW_BOT if selected else '#5e5143',
                              font=('Segoe UI', 9, 'bold' if selected else 'normal'))
-        # Núm gạt cơ học 3 lớp màu cam trán chú vẹt
+        # Núm gạt cơ học 3 lớp màu cam trán chú vẹt (+ vòng sáng mượt khi rê/kéo)
+        if self._hovered or self._dragging:
+            self.create_oval(x - 14, 7, x + 14, 33, fill='#f7dfc9', outline='')
         self.create_oval(x - 11, 11, x + 11, 31, fill='#bfb6a4', outline='')
         self.create_oval(x - 9, 9, x + 9, 27, fill=BTN_YELLOW_BOT, outline='#963f0c', width=1, tags=('speed_thumb',))
         self.create_oval(x - 7, 10, x + 7, 24, fill=BTN_YELLOW_TOP, outline='')

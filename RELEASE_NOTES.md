@@ -1,3 +1,23 @@
+# Học Vẹt v0.27.0
+
+- **Tự tạm dừng khi người dùng di chuột (`pause_on_mouse_move`) & di chuyển chuột mượt**: Khi kịch bản đang chạy mà bạn chủ động di chuyển chuột (bỏ qua rung tay nhỏ và chuyển động của chính kịch bản), Học Vẹt tự tạm dừng ngay tại bước hiện tại, nhả an toàn phím bổ trợ, giữ nguyên thời gian chờ điều kiện và tự động tiếp tục khi chuột đứng yên. Chuyển động chuột được nội suy mượt mà giữa các điểm bấm.
+- **Dừng khẩn cấp `Esc` sạch hơn**: Chỉ chặn (suppress) phím `Esc` khỏi phần mềm đích trong lúc kịch bản đang hoạt động (tránh vô tình đóng hộp thoại HIS) và không phát tín hiệu nhả chuột/phím thừa khi dừng.
+- **Nâng cấp lớn Danh sách tự chạy (`list_next`)**:
+  - **Dấu vân tay dòng (`row_fingerprint`) & nhận diện pha dòng**: Nhận biết chính xác từng dòng xuyên suốt các lần cuộn không đều, dòng tự biến mất sau xử lý, dòng đổi trạng thái hoặc khi người dùng cuộn tay / danh sách nhảy về đầu — không bỏ sót và không bấm lại dòng đã làm.
+  - **Lọc lưới trống thông minh (`has_row_data`)**: Phân biệt dòng có dữ liệu thật với ô kẻ lưới trống và thanh cuộn ngang cuối bảng.
+  - **Đa phương thức cuộn dự phòng**: Tự động thử tuần tự con lăn chuột, focus + cuộn, phím mũi tên xuống, và bổ sung chế độ **chọn nút mũi tên thanh cuộn** cho các bảng HIS khó cuộn.
+- **Giao diện Tính năng mở rộng mới & Mô phỏng màn hình**: Làm mới giao diện quản lý tiện ích mở rộng (tìm kiếm, phân nhóm, bật/tắt `list_next` / `wait_window` / Hỗ trợ HIS), bổ sung tính năng **chụp ảnh nền & mô phỏng đường đi con trỏ** trực quan ngay trong tab Chi tiết, kèm hiệu ứng hover mượt hơn cho nút bấm và thanh tốc độ.
+
+## Nâng cấp và tải về
+
+Đóng phiên bản đang chạy rồi thay EXE hoặc giải nén ZIP mới. Dữ liệu và cài đặt được giữ tại `%LOCALAPPDATA%\HocVet`; không xóa thư mục này.
+
+- `HocVet.exe`: chạy trực tiếp trên Windows, không cần Python.
+- `HocVet-v0.27.0-Windows.zip`: ứng dụng, README, ảnh hướng dẫn và giấy phép.
+- `SHA256SUMS.txt`: mã kiểm tra EXE và ZIP.
+
+---
+
 # Học Vẹt v0.26.2
 
 - **Chế độ chọn dòng 3 mức cho Danh sách tự chạy (`click_count`: 1 / 2 / 3)**:

@@ -75,6 +75,18 @@ class InputFilterTests(unittest.TestCase):
         self.route.deactivate()
         self.assertEqual(self.route.user.SetWindowLongPtrW.call_args.args,(123,-20,0x8000080))
 
+    def test_physical_mouse_events_forwarded_while_injected_events_ignored(self):
+        seen=[]
+        self.route.on_physical_mouse=lambda msg,x,y:seen.append((msg,x,y))
+        self.assertTrue(self.route._filter(0x200,self.data(x=50,y=60,flags=1)))
+        self.assertTrue(self.route._filter(0x200,self.data(x=55,y=65,flags=2)))
+        self.assertEqual(seen,[])
+        self.assertTrue(self.route._filter(0x200,self.data(x=500,y=600,flags=0)))
+        self.assertEqual(seen,[(0x200,500,600)])
+        self.route.active=False
+        self.assertTrue(self.route._filter(0x200,self.data(x=520,y=620,flags=0)))
+        self.assertEqual(seen,[(0x200,500,600)])
+
 
 @unittest.skipUnless(os.getenv('HOCVET_INTEGRATION')=='1','Chỉ chạy trên cửa sổ kiểm thử cục bộ')
 class NativePassThroughTests(unittest.TestCase):
